@@ -1,0 +1,59 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "美客多(MLM)选品数据模型 v2",
+  "description": "合并蓝鲸选品需求层 + 平台合规层 + 利润测算层。每个候选产品采集以下字段，驱动 build_profit_table2.py 出表。",
+  "type": "object",
+  "required": [
+    "zh_name", "es_title", "es_category", "zh_category",
+    "monthly_sales", "sales_7d_trend", "reviews", "rating",
+    "ml_url", "price_mxn", "fulfillment", "seller", "same_lowest", "same_lowest_url",
+    "supplier_prices", "cost_cny", "cost_url", "weight_kg", "volume_cm3", "weight_src",
+    "verdict"
+  ],
+  "properties": {
+    "zh_name":      {"type": "string",  "group": "A基础",   "source": "我方命名",      "desc": "中文产品名"},
+    "es_title":     {"type": "string",  "group": "A基础",   "source": "平台原标题",    "desc": "西语品名，核价与搜同款用"},
+    "es_category":  {"type": "string",  "group": "A基础",   "source": "平台类目",      "desc": "西语类目"},
+    "zh_category":  {"type": "string",  "group": "A基础",   "source": "归类",          "desc": "中文类目"},
+    "img_platform": {"type": "string",  "group": "A基础",   "source": "平台商品图",    "format": "uri", "desc": "嵌 AG/AH/AI 卡"},
+    "img_1688":     {"type": "string",  "group": "A基础",   "source": "1688/义乌购",   "format": "uri", "desc": "采购价卡片来源"},
+
+    "monthly_sales":   {"type": "integer", "group": "B需求(蓝鲸启发)", "source": "详情页 vendidos/sold", "required": true, "desc": "精确月销；小众区间 15-80，越界即爆款或无人买"},
+    "sales_7d_trend":  {"type": "number",  "group": "B需求(蓝鲸启发)", "source": "详情页 7天变化", "required": true, "desc": "7天销量变化率%；稳态>0且波动小(日销≈1单)，脉冲型排除"},
+    "reviews":         {"type": "integer", "group": "B需求(蓝鲸启发)", "source": "详情页", "required": true, "desc": "评论数>0 才证明真实 traction"},
+    "rating":          {"type": "number",  "group": "B需求(蓝鲸启发)", "source": "详情页", "required": true, "desc": "评分>4 硬线"},
+    "hot_keyword":     {"type": "string",  "group": "B需求(蓝鲸启发)", "source": "蓝鲸热搜词表", "required": false, "desc": "关联热搜词(需求归类)"},
+    "search_volume":   {"type": "integer", "group": "B需求(蓝鲸启发)", "source": "蓝鲸热搜词搜索量", "required": false, "desc": "需求强度"},
+
+    "ml_url":           {"type": "string", "group": "C平台合规", "source": "详情页 canonical", "format": "uri", "required": true, "desc": "真实商品页，禁止 mclics 残留"},
+    "price_mxn":        {"type": "number", "group": "C平台合规", "source": "详情页实时价", "required": true, "desc": "开详情页读 ui-pdp-price__second-line fraction；列表快照价不可信"},
+    "fulfillment":      {"type": "string", "group": "C平台合规", "source": "详情页徽标", "enum": ["FULL","Internacional","Otro"], "required": true, "desc": "仅 FULL 绿标本土件合格"},
+    "seller":           {"type": "string", "group": "C平台合规", "source": "详情页", "required": true, "desc": "店铺名"},
+    "same_lowest":      {"type": "number", "group": "C平台合规", "source": "搜同款 FULL", "required": true, "desc": "严格同型号最低售价"},
+    "same_lowest_url":  {"type": "string", "group": "C平台合规", "source": "同款最低 listing", "format": "uri", "required": true, "desc": "该低价链接"},
+
+    "supplier_prices":  {"type": "array", "group": "D供应链", "source": "WebSearch/公开页", "required": true, "minItems": 2,
+                         "items": {"type": "object", "required": ["price","url","supplier"],
+                           "properties": {"price":{"type":"number"},"url":{"type":"string","format":"uri"},"supplier":{"type":"string"},"moq":{"type":"integer"}}}},
+    "cost_cny":         {"type": "number", "group": "D供应链", "source": "取最低", "required": true, "desc": "人民币采购价(模板T列直接填，无汇率换算)"},
+    "cost_url":         {"type": "string", "group": "D供应链", "source": "最低那家", "format": "uri", "required": true, "desc": "K列超链"},
+    "weight_kg":        {"type": "number", "group": "D供应链", "source": "实测优先", "required": true, "desc": "无实测标估算"},
+    "volume_cm3":       {"type": "number", "group": "D供应链", "source": "实测/估算", "required": true, "desc": "长×宽×高"},
+    "weight_src":       {"type": "string", "group": "D供应链", "enum": ["实测","估算"], "required": true, "desc": "实测/估算"},
+
+    "verdict":          {"type": "string", "group": "F判定", "enum": ["做","不做","待确认"], "required": true}
+  },
+  "profit_formulas": {
+    "R": "volume_cm3/1e6*4500",
+    "W": "w_fee(weight_kg) 分档见文档",
+    "X": "price_mxn*0.2506 + W",
+    "C0": "(price_mxn-X)*0.38 - 1.05*R - 5.2 - 1.575*weight_kg",
+    "thr": "0.6 if price_mxn>=400 else 0.8",
+    "tmax": "(C0 - thr*R)/(1.05+thr)",
+    "AA": "C0 - 1.05*cost_cny",
+    "AB": "AA/(price_mxn*0.38)",
+    "AC": "AA/(cost_cny+R)",
+    "AO": "weight_kg/(volume_cm3/1e6)"
+  },
+  "verdict_rules": "price_mxn>=160 且 15<=monthly_sales<=80 且 sales_7d_trend稳态 且 rating>4 且 fulfillment==FULL 且 AC>thr 且 AB>0.15 且 AO<=1000 且 有降价空间 → 做"
+}
