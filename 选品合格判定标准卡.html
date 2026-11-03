@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>选品合格判定标准卡</title>
+<style>
+  :root{
+    --bg:#0f1419; --card:#1a2230; --line:#2a3548; --txt:#e6edf3; --sub:#9fb0c3;
+    --ok:#3fb950; --bad:#f85149; --warn:#d29922; --accent:#58a6ff;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);font-family:-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6;padding:28px}
+  h1{font-size:22px;margin-bottom:6px;color:#fff}
+  .lead{color:var(--sub);margin-bottom:22px;font-size:13px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:1100px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+  .card h2{font-size:15px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+  .tag{font-size:11px;padding:2px 8px;border-radius:20px;font-weight:600}
+  .tag.ok{background:rgba(63,185,80,.15);color:var(--ok)}
+  .tag.bad{background:rgba(248,81,73,.15);color:var(--bad)}
+  .tag.rule{background:rgba(88,166,255,.15);color:var(--accent)}
+  ul{list-style:none;font-size:13px}
+  li{padding:6px 0;border-bottom:1px dashed var(--line);color:var(--sub)}
+  li:last-child{border-bottom:none}
+  li b{color:var(--txt)}
+  .full{grid-column:1 / -1}
+  .arrow{color:var(--accent);font-weight:700}
+  .num{display:inline-block;width:20px;height:20px;background:var(--accent);color:#0f1419;border-radius:50%;text-align:center;line-height:20px;font-size:11px;font-weight:700;margin-right:6px}
+  .note{font-size:12px;color:var(--warn);margin-top:10px;background:rgba(210,153,34,.08);padding:8px 10px;border-radius:8px}
+  .pos{font-size:12px;color:var(--ok);margin-top:8px}
+</style>
+</head>
+<body>
+<h1>选品合格判定标准卡</h1>
+<div class="lead">来源：用户 10/21 标注信号 + 10/7–10/21 累计硬规则 · AI 交付前必须自执行以下所有红线</div>
+
+<div class="grid">
+  <!-- 合格定义 -->
+  <div class="card">
+    <h2>✅ 合格 = 保留的完整一条 <span class="tag ok">正样本</span></h2>
+    <ul>
+      <li><b>定义：</b>表格里被用户实际录入/保留的<b>完整一行</b>。</li>
+      <li><b>含义：</b>能通过所有硬红线（AO / 投产比 / 1688一模一样 / FULL本土件）才会被保留。</li>
+      <li><b>证据：</b>福特表 11 条完整行 AO 全部 &lt;1000（54–309），均通过。</li>
+      <li class="pos">→ 保留行 = 正例，是 AI 学习「选品函数」的标杆。</li>
+    </ul>
+  </div>
+
+  <!-- 不合格定义 -->
+  <div class="card">
+    <h2>❌ 不合格 = 填了却被删 <span class="tag bad">负样本</span></h2>
+    <ul>
+      <li><b>定义：</b>AI 填了数据、但用户因以下两类原因<b>删除</b>的行。</li>
+      <li><b>原因①：</b>配重比(AO) <b>超了</b>（&gt; 1000 红线）。</li>
+      <li><b>原因②：</b>投产比 <b>不合格</b>（售价&lt;400比索需&gt;0.8；≥400比索需&gt;0.6）。</li>
+      <li class="note">→ 删掉行 = 负例。AI 须据此收紧判定，<b>绝不重复推不合格品</b>。</li>
+    </ul>
+  </div>
+
+  <!-- AO/ROI 红线 -->
+  <div class="card">
+    <h2>🚦 交付前必自检红线 <span class="tag rule">硬规则</span></h2>
+    <ul>
+      <li><span class="num">1</span>配重比 <b>大件/重货 AO ≤ 1000</b>；<span style="color:var(--ok)">轻小件(&lt;1kg 超轻件) AO 适度超 1000（如 1155/1362）可保留</span> —— 用户 10/21 明确确认"小件的超过1000一点点是可以保留的"</li>
+      <li><span class="num">2</span>预估投产比：售价&lt;400比索需 <b>&gt;0.8</b>；≥400比索需 <b>&gt;0.6</b></li>
+      <li><span class="num">3</span>海运 / 空运毛利 <b>&gt; 15%</b></li>
+      <li><span class="num">4</span>1688 须与用户品 <b>一模一样</b>（OE/外观/材质）</li>
+      <li><span class="num">5</span>美客多须 <b>绿色 FULL 本土件</b>（非中国发货）</li>
+      <li class="note">任一不达标 → 标「不做」或剔除，<b>绝不当合格行落表</b>。</li>
+    </ul>
+  </div>
+
+  <!-- 1688 选数 -->
+  <div class="card">
+    <h2>🔍 1688 怎么选数据</h2>
+    <ul>
+      <li><b>关键词只用 OE 号</b>（长词如"F150 林肯"返空壳/0结果）</li>
+      <li><b>标题含 OE = 一模一样金标准</b>（汽配优先选）</li>
+      <li>比多家取 <b>最低 50 件批发价</b></li>
+      <li>警惕 <b>¥1.0 占位价</b>（真实价在阶梯档，须点链接核实）</li>
+      <li>产地 / 单件重 / 箱规 <b>精准化</b>（OEM官方优先）</li>
+    </ul>
+  </div>
+
+  <!-- 蓝鲸 选数 -->
+  <div class="card">
+    <h2>🌐 蓝鲸(已登录Edge)怎么选数据</h2>
+    <ul>
+      <li>= <b>edge_profile_lanjing</b> 持久会话，抓 1688 详情页阶梯价/箱规/运费 的唯一通道</li>
+      <li>沙箱无登录态+IP风控，<b>完整抓取只能本机蓝鲸跑</b></li>
+      <li>美客多：搜同款 → 只认 <b>绿色 FULL 本土件</b>（非 Internacional/中国发货）</li>
+      <li>取 <b>近1月最低价</b>（有 FULL 就参考 FULL）→ <b>压5比索</b> 作上架价</li>
+    </ul>
+  </div>
+
+  <!-- 精准化纪律 -->
+  <div class="card">
+    <h2>📐 数据精准化纪律</h2>
+    <ul>
+      <li>所有采集字段带 <b>value + 证据原文 + 置信度 + 来源</b>（SpecForge 出处纪律）</li>
+      <li>缺失标 <b>low / 待补</b>，<b>宁空勿编</b></li>
+      <li>重量优先 <b>OEM官方/厂家规格</b>，1688 页"仅供参考"只交叉验证</li>
+      <li>不编造采购价 / 运费 / 利润</li>
+    </ul>
+  </div>
+
+  <!-- 工作流 -->
+  <div class="card full">
+    <h2>🔄 用户选品工作流（AI 全程对齐）</h2>
+    <div style="font-size:13px;color:var(--sub)">
+      <b style="color:var(--txt)">蓝鲸(已登录) → 美客多(找FULL同款最低价) → 1688(搜OE找一模一样最低50件价) → aiprice(算净成本/投产比) → 落表</b><br>
+      <span class="arrow">↓</span> 算 AO / 投产比 / 毛利<br>
+      <span class="arrow">↓</span> 全过红线 → <b style="color:var(--ok)">保留完整行 = 合格</b>；任一不过 → <b style="color:var(--bad)">标"不做"剔除 = 不合格</b>
+    </div>
+    <div class="note">用户在线文档自行登记选品；AI 只负责采集核对 + 落表到模板既有列，不替用户改在线源表、不重做表格样式。</div>
+  </div>
+
+  <!-- 实证画像 -->
+  <div class="card full">
+    <h2>📊 合格行实证画像（压缩版 Sheet2 非红 44 条真实样本，10/21 实测）<span class="tag ok">以真实数据为准</span></h2>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;font-size:13px">
+      <div class="card" style="padding:10px"><b>售价 V</b><br>中位 <b style="color:var(--accent)">183</b> 比索<br>157–293 为主</div>
+      <div class="card" style="padding:10px"><b>采购价 U</b><br>中位 <b style="color:var(--accent)">10.4</b> 元<br>4.4–21.6 元</div>
+      <div class="card" style="padding:10px"><b>重量 R</b><br>中位 <b style="color:var(--accent)">0.2</b> kg<br>0.04–0.62 kg</div>
+      <div class="card" style="padding:10px"><b>投产比 AD</b><br>全 <b style="color:var(--ok)">≥0.93</b>，中位 <b style="color:var(--accent)">1.39</b></div>
+      <div class="card" style="padding:10px"><b>海运毛利率 AC</b><br>全 <b style="color:var(--ok)">≥21.8%</b>（红线15%远超）</div>
+      <div class="card" style="padding:10px"><b>空运毛利率 AA</b><br>可为负 → <b>海运为主渠道</b>，空运仅参考</div>
+      <div class="card" style="padding:10px"><b>体积 Q</b><br>&lt; 2000 cm³</div>
+      <div class="card" style="padding:10px"><b>标红行</b>=不合格 8 条<br>其余 44 条 = 参考样本</div>
+    </div>
+    <div class="note" style="color:var(--ok);background:rgba(63,185,80,.08)">✅ 小件 AO 弹性（用户 10/21 确认）：2 条 &lt;1kg 超轻小件 AO=1155/1362 保留为非红行 → <b>轻小件 AO 适度超 1000 可直接保留，不必标待确认</b>；明显大件/重货仍严格 ≤1000。</div>
+  </div>
+
+  <!-- 真实公式 -->
+  <div class="card full">
+    <h2>🧮 压缩版真实利润公式（10/21 实读公式列，以此为准）<span class="tag rule">精确复刻</span></h2>
+    <ul style="font-family:Consolas,monospace;font-size:12.5px">
+      <li>销售费 Y = V×(佣金W + 9.06%) + X　（X = V&lt;299 ? 35 : 按重量阶梯比索）</li>
+      <li>海运费 S = 体积cm³ ÷ 1e6 × <b>4500</b>（元/m³）　|　空运费 T = 重量kg × <b>107</b>（元/kg）</li>
+      <li><b>比索→人民币系数 = 0.38</b></li>
+      <li>海运毛利 AB = (V−Y)×0.38 − S − U − 5 − (U+4+S+R×1.5)×0.05 − R×1.5</li>
+      <li>空运毛利 Z = (V−Y)×0.38 − T − U − 5 − (U+2+2+T+R×1.5)×0.05 − R×1.5</li>
+      <li>AC海运毛利率 = AB/(V×0.38)　|　AA空运毛利率 = Z/(V×0.38)</li>
+      <li><b>投产比 AD = AB ÷ (U+S)</b>　|　配重比 AP = R ÷ (Q/1e6)　|　重货 AQ = AP≥300 ? 是 : 否</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
