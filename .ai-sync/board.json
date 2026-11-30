@@ -10,7 +10,7 @@
       "task": "Buddy加油站每日积分签到（官方 wbipc 本机通道）",
       "files_changed": [],
       "completed_at": "2026-11-30T06:06:49Z",
-      "result": "退出码 0；今日已签，连续 47 天，幂等零操作；未读 token/cookie、未操作客户端 UI"
+      "result": "退出码 0；官方本机通道幂等识别今日已签，零操作、无需人工干预；未读取任何 token/cookie、未操作客户端窗口 UI"
     }
   ],
   "file_locks": {},
@@ -22,7 +22,7 @@
       "owner": "wokebuddy",
       "status": "awaiting_user_decision",
       "scope": "钉钉表格「退货登记码」C25 / 美客多 G-701 每日登记",
-      "message": "本地凭证 return_write_last.json 记 69B5C8C3(2026-11-29, ok=true)，但表格 C25 公式栏真值为 E8ADC712；全工作区检索该码零溯源，疑似其他 AI/人工并发写入同一格。本链路对版防护正确 ABORT，13:30 首轮+45s 重试两轮均零写入。请勿擅自覆盖 C25，须先由用户确认 E8ADC712 来源并授权对齐凭证。今日采集数据已完整保留在 oneflow_pending.json（code=B05A1ACD；营业额 4535 / 点击 200 / 广告费 155）。"
+      "message": "本地凭证记录的上次登记码与在线表格「退货登记码」目标格公式栏真值不一致；该真值在本链路无任何采信/写入溯源，疑似其他 AI/人工并发写入同一格。本链路对版防护正确 ABORT，定时首轮与 45s 原地重试两轮均零写入。请勿擅自覆盖该格，须先由用户确认该值来源并授权对齐凭证。当日采集数据已完整保留在本地 pending，可在当天零采集补写。按 CONTRIBUTING_SYNC.md 第 4 条脱敏，不含授权码与业务数值。"
     }
   ],
   "agents": {
