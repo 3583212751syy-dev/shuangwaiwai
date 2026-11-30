@@ -141,4 +141,50 @@ ok('自建 SKU 集合包含截图中的同行SKU', () => {
   assert.equal(v.hits[0].item.sources[0].sheet, '产品排重');
 });
 
+// 新需求回归：图库各种角度取原图、买家评论图（DOM + 内嵌 JSON 两路）、合并送底图库
+ok('多角度原图择优 + 买家评论图 + 合并送检清单', () => {
+  const mk = (src, cur, cls, alt) => ({
+    className: cls, alt: alt || '', src, currentSrc: cur, srcset: '', dataset: {},
+    getAttribute: n => (n === 'src' ? src : null),
+    parentElement: { className: 'figure' }, tagName: 'IMG'
+  });
+  const O = id => `https://http2.mlstatic.com/D_NQ_NP_${id}-MLM123456789_012026-O.webp`;
+  const F = id => `https://http2.mlstatic.com/D_Q_NP_${id}-MLM123456789_012026-F.webp`;
+  const a1 = mk(O('974063'), F('974063'), 'ui-pdp-image ui-pdp-gallery--horizontal');
+  const a2 = mk(O('825457'), F('825457'), 'ui-pdp-image ui-pdp-gallery--vertical');
+  const revUrl = 'https://http2.mlstatic.com/D_NQ_NP_2X_832005-MLA118781753725_102026-O.webp';
+  const rev = mk(revUrl, revUrl, 'ui-review-capability-carousel-mobile__img', 'Foto del producto compartida por el comprador 1 de 1');
+  // 内嵌 hydration JSON 里还有一张轮播没渲染出来的买家照片（转义 URL）
+  const jsonScript = { textContent: '{"carousel":{"media":[{"alt":"Foto del producto compartida por el comprador 1 de 1","url":"https:\\u002F\\u002Fhttp2.mlstatic.com\\u002FD_NQ_NP_2X_999999-MLA1_102026-O.webp"}]}}' };
+  const document = {
+    title: 'p', querySelector: () => null,
+    querySelectorAll: sel => {
+      if (sel.includes('pdp-gallery') || sel.includes('#gallery')) return [a1, a2];
+      if (/ui-review-capability|reviews-carousel|img-carousel|comprador|Foto del producto|aria-label/.test(sel)) return [rev];
+      if (sel === 'script') return [jsonScript];
+      return [];
+    },
+    body: { innerText: '' }
+  };
+  const listeners = {};
+  const context = {
+    window: {}, document,
+    location: { href: 'https://www.mercadolibre.com.mx/p/MLM2850659521' },
+    URL: globalThis.URL, Date: globalThis.Date,
+    chrome: { runtime: { onMessage: { addListener: fn => { listeners.scan = fn; }, removeListener: () => {} } } }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(process.cwd(), 'content.js'), 'utf8'), context);
+  let out;
+  listeners.scan({ type: 'WB_SCAN_PAGE_V2' }, {}, r => { out = r; });
+  assert.equal(out.ok, true);
+  assert.equal(out.data.images.length, 2, '图库两张不同角度');
+  assert.ok(out.data.images.every(u => /-O\.webp/.test(u)), '同一资产应择优取 -O 原图，不能拿 currentSrc 的 -F 缩略图');
+  assert.equal(out.data.reviewImages.length, 2, 'DOM 评论图 + 内嵌 JSON 评论图都要抓到');
+  assert.ok(out.data.reviewImages.some(u => u.includes('832005')));
+  assert.ok(out.data.reviewImages.some(u => u.includes('999999')), '内嵌 JSON 的转义 URL 要能还原');
+  assert.equal(out.data.compareImages.length, 4, '两类图合并送检');
+  assert.equal(out.data.imageCounts.angles, 2);
+  assert.equal(out.data.imageCounts.reviews, 2);
+});
+
 console.log('ALL PASS', pass);

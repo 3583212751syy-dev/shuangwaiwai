@@ -21,6 +21,43 @@
   }
   function text(el) { return clean(el?.textContent); }
 
+  /* ---------- 图片工具：跨尺寸去重 / URL 还原 / 广告过滤 ---------- */
+  // 同一张图的 D_NQ_NP_xxx / D_Q_NP_2X_xxx / -O/-F/-B 是同一批尺寸，按 mlstatic
+  // 资产 ID（<数字>-MLx 那一段，如 832005-MLA118781753725）去重。旧正则
+  // /D_(?:N?Q_)?NP_(\d+)/ 遇到 NP_2X_974063 会把 "2" 当 ID，既漏去重又误杀。
+  function imageKey(u) {
+    const m = String(u).match(/(\d{4,8})-ML[A-Z]/i);
+    return m ? 'ML_' + m[1] : String(u).split(/[?#]/)[0];
+  }
+  // 页面内嵌 hydration JSON 里 URL 常写成 https:\u002F\u002F... 或 \" 转义，统一还原。
+  function unescapeUrl(u) {
+    return String(u).replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/\\"/g, '"');
+  }
+  function toAbs(u) {
+    if (!u) return '';
+    try {
+      const a = new URL(unescapeUrl(u), location.href).href;
+      return /^https?:$/.test(new URL(a).protocol) ? a : '';
+    } catch { return ''; }
+  }
+  function isBadImage(u) {
+    return /\.svg(\?|$)/i.test(u) || /(banner|advert|promo|topvie|logo|sprite|icon|1x1|placeholder)/i.test(u);
+  }
+  // 同一资产的多尺寸变体里挑最清晰的一张送检：优先 -O 原图 / D_NQ_NP_，
+  // 其次 2X 与 -F，最后才是 -B 缩略图。浏览器 currentSrc 常按视口选中缩略图，
+  // 直接拿它做图像比对会掉精度。
+  function imageScore(u) {
+    const s = String(u);
+    let n = 0;
+    if (/-O\.(?:webp|jpe?g|png)/i.test(s)) n += 100;
+    else if (/-F\.(?:webp|jpe?g|png)/i.test(s)) n += 40;
+    else if (/-B\.(?:webp|jpe?g|png)/i.test(s)) n += 5;
+    if (/D_NQ_NP_/i.test(s)) n += 50;
+    else if (/D_Q_NP_2X_/i.test(s)) n += 25;
+    else if (/D_Q_NP_/i.test(s)) n += 2;
+    return n;
+  }
+
   function meta(name) {
     const q = s => document.querySelector(s);
     return q(`meta[property="${name}"]`)?.content || q(`meta[name="${name}"]`)?.content || '';
@@ -51,34 +88,22 @@
     return clean(p.name) || meta('og:title') || text(document.querySelector('h1')) || document.title || '';
   }
 
+  // 美客多商品图库：各角度产品实拍图（gallery.pictures_count，通常 5~10 张）。
   function getImages() {
-    const urls = [];
-    // 同一张图的 D_NQ_NP_xxx / D_Q_NP_2X_xxx / -O/-F/-R 是同一批尺寸，必须按图片资产 ID 去重。
-    // 资产 ID 是 mlstatic URL 里 <数字>-MLx 那一段（如 974063-MLM110908396490_052026-F）；
-    // 旧正则 /D_(?:N?Q_)?NP_(\d+)/ 遇到 NP_2X_974063 会把 "2" 当 ID（key 变成 D_2），
-    // 既漏去重，又会把不同图片的 2X 变体互相误判为重复。
-    const imageKey = u => {
-      const m = String(u).match(/(\d{4,8})-ML[A-Z]/i);
-      if (m) return 'ML_' + m[1];
-      return String(u).split(/[?#]/)[0];
-    };
-    const seen = new Set();
+    const byKey = new Map();
     const add = u => {
-      if (!u) return;
-      try {
-        const abs = new URL(u, location.href).href;
-        if (!/^https?:$/.test(new URL(abs).protocol)) return;
-        const k = imageKey(abs);
-        if (seen.has(k)) return;
-        seen.add(k);
-        urls.push(abs);
-      } catch { /* 忽略无效 URL */ }
+      const abs = toAbs(u);
+      if (!abs || isBadImage(abs)) return;
+      const k = imageKey(abs), prev = byKey.get(k);
+      if (!prev || imageScore(abs) > imageScore(prev)) byKey.set(k, abs);
     };
     const isVideo = el => {
       const chain = [el, el?.parentElement, el?.parentElement?.parentElement].filter(Boolean);
       return chain.some(x => {
         const s = ((x.className || '') + ' ' + (x.getAttribute?.('data-testid') || '') + ' ' + (x.tagName || '')).toLowerCase();
-        return /video|play|trailer|multimedia|youtube|clip|shorts/.test(s) || x.tagName === 'VIDEO';
+        // 只认真正的视频格。裸 clip 会误伤图库外层 plugin__clips（分享/书签插件容器），
+        // 裸 play 会误伤 display 等样式词，二者曾导致主图原图被当成视频跳过。
+        return /video|trailer|multimedia|youtube|\bshorts\b|clip-wrapper|gallery__clip|video-clip|\bplayer\b/.test(s) || x.tagName === 'VIDEO';
       });
     };
     const collect = list => {
@@ -86,7 +111,11 @@
       for (const el of list) {
         if (picked.has(el) || isVideo(el)) continue;
         picked.add(el);
-        add(el.currentSrc || el.src || el.dataset.src || el.getAttribute('data-original'));
+        // currentSrc 是浏览器按 srcset 选中的（常为 -F 缩略图），原始 src 属性才是 -O 原图；
+        // 两者都收集，再由 imageScore 在同一资产里挑最清晰的一张。
+        add(el.getAttribute?.('src') || el.src);
+        add(el.currentSrc);
+        add(el.dataset?.src || el.getAttribute?.('data-original'));
         if (el.srcset) for (const part of el.srcset.split(',')) add(part.trim().split(/\s+/)[0]);
       }
     };
@@ -97,21 +126,62 @@
     )];
     collect(scoped);
     // 其他平台没有 #gallery 时才用通用选择器兜底。
-    if (!urls.length) {
+    if (!byKey.size) {
       collect(document.querySelectorAll(
         '[class*="gallery"] img, [class*="galeria"] img, [data-testid*="gallery"] img, ' +
         'img[itemprop="image"], img[class*="gallery"], img[class*="product-image"], figure img, picture img'
       ));
     }
     // 最后才用 JSON-LD / og:image，且只补一张，避免主图重复刷屏。
-    if (!urls.length) {
+    if (!byKey.size) {
       const p = findProduct();
       if (Array.isArray(p.image)) p.image.forEach(x => add(typeof x === 'string' ? x : x?.url));
       else if (p.image) add(typeof p.image === 'string' ? p.image : p.image.url);
       add(meta('og:image'));
       add(meta('twitter:image'));
     }
-    return urls.filter(u => !/\.svg(\?|$)/i.test(u) && !/(banner|advert|promo|topvie|logo)/i.test(u)).slice(0, 12);
+    return [...byKey.values()].slice(0, 12);
+  }
+
+  /* 买家评论实拍图（Mercado Libre「Opiniones con fotos / Foto del producto
+   * compartida por el comprador」）。两个来源：
+   *  1) 评论区轮播 DOM 里明确带该 alt / class 的 img；
+   *  2) 页面内嵌 hydration JSON 的 carousel.media[].url —— DOM 只渲染轮播首图，
+   *     内嵌 JSON 才有全部买家照片清单（含 modal_photos 全量视图）。
+   * 一律排除图库已出现过的资产 ID，避免同一张图重复送检。 */
+  function getReviewImages(exclude) {
+    const byKey = new Map(), excluded = new Set(exclude || []);
+    const add = u => {
+      const abs = toAbs(u);
+      if (!abs || isBadImage(abs)) return;
+      const k = imageKey(abs);
+      if (excluded.has(k)) return;
+      const prev = byKey.get(k);
+      if (!prev || imageScore(abs) > imageScore(prev)) byKey.set(k, abs);
+    };
+    // 1) 评论区 DOM（西/葡/英三种文案都覆盖，防止站点语言变体漏抓）
+    const nodes = document.querySelectorAll(
+      '[class*="ui-review-capability"] img, [class*="reviews-carousel"] img, ' +
+      'img[data-testid^="img-carousel"], img[alt*="comprador"], ' +
+      'img[alt*="Foto del producto"], img[alt*="Foto do produto"], ' +
+      'img[alt*="product photo shared"], [aria-label*="Fotos del producto"] img'
+    );
+    for (const el of nodes) {
+      const cls = ((el.className || '') + ' ' + (el.parentElement?.className || '')).toLowerCase();
+      if (/\bvideo\b|\bplay\b|youtube/.test(cls)) continue;   // 评论视频缩略图不算实拍
+      add(el.getAttribute?.('src') || el.src);
+      add(el.currentSrc);
+      add(el.dataset?.src || el.getAttribute?.('data-original'));
+      if (el.srcset) for (const p of el.srcset.split(',')) add(p.trim().split(/\s+/)[0]);
+    }
+    // 2) 内嵌 JSON：只认「买家分享照片」的 alt+url 配对，避免把推荐商品图混进来。
+    for (const s of document.querySelectorAll('script')) {
+      const raw = s.textContent || '';
+      if (!/comprador|Opiniones con fotos|Foto del producto|Foto do produto/i.test(raw)) continue;
+      const t = unescapeUrl(raw);
+      for (const m of t.matchAll(/"alt"\s*:\s*"[^"]*(?:comprador|Foto del producto|Foto do produto|product photo shared)[^"]*"\s*,\s*"url"\s*:\s*"(https?:[^"]+)"/gi)) add(m[1]);
+    }
+    return [...byKey.values()].slice(0, 12);
   }
 
   function getSpecs() {
@@ -182,12 +252,17 @@
   }
 
   function scan() {
+    const images = getImages();                                  // 图库各种角度的产品实拍图
+    const reviewImages = getReviewImages(images.map(imageKey)); // 买家评论分享的实拍图
     return {
       url: location.href,
       title: document.title,
       name: getTitle(),
       price: getPrice(),
-      images: getImages(),
+      images,
+      reviewImages,
+      compareImages: [...images, ...reviewImages],              // 两类图一起送底图库比对
+      imageCounts: { angles: images.length, reviews: reviewImages.length },
       specs: getSpecs(),
       skuCandidates: getSKUCandidates(),
       scannedAt: new Date().toISOString()

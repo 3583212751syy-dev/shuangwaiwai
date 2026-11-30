@@ -3,6 +3,7 @@ let current = null;
 let index = new Map();
 let setInfo = null;
 let galleryTabId = null;
+let queryImages = [];   // 本次送底图库比对的图片顺序（多角度图在前、买家评论图在后）
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,10 +24,14 @@ function resetMatches(msg) {
 function renderMatches(items) {
   if (!items.length) { resetMatches('暂未找到图库匹配图'); return; }
   $('match-panel').classList.remove('hidden');
-  $('match-status').textContent = '共 ' + items.length + ' 组';
+  $('match-status').textContent = '共 ' + items.length + ' 组（多角度图 + 买家评论图）';
   $('match-grid').innerHTML = items.map(x => {
     const q = x.query || current?.images?.[0] || '';
-    return '<div class="match-box"><h4>网页商品图</h4>' +
+    // 来源由结果分组索引自己判定，不依赖调用方额外传字段：前 N 组是图库多角度图，
+    // 之后是买家评论图（送检顺序与线上工具 section 顺序一致）。
+    const angleCount = (current?.images || []).length;
+    const kind = x.kind || (typeof x.index === 'number' && x.index >= angleCount ? '买家评论实拍图' : '商品多角度图');
+    return '<div class="match-box"><h4>' + esc(kind) + '</h4>' +
       (q ? '<img src="' + esc(q) + '" alt="网页图" ' + zoomAttr() + '>' : '<div class="meta">无图</div>') +
       '</div><div class="match-box"><h4>' + esc(x.title || '图库候选') + '</h4>' +
       (x.src ? '<img src="' + esc(x.src) + '" alt="图库匹配图" ' + zoomAttr() + '>' : '<div class="meta">无图</div>') +
@@ -37,10 +42,15 @@ function renderMatches(items) {
 async function loadSet() {
   const built = await fetch(chrome.runtime.getURL('sku-set.json')).then(r => r.json()).catch(() => null);
   const cfg = await chrome.storage.local.get({ customSKUs: [], siteUrl: '' });
-  const combined = { items: [...(built?.items || []), ...(cfg.customSKUs || []).map(s => ({ sku: s, type: 'custom', sources: [{ sheet: '手动添加' }] }))] };
+  // 表格「主管审核备注」页的表头字段（COUNT/ITEMS/NOTE/SOURCE/VERSION）曾被当成 SKU，
+  // 加载时按真实编号格式过滤，避免脏数据进入判定索引；原始表格真值文件保持不动可追溯。
+  const valid = s => /^MLM\d{7,14}$/i.test(s) || /^[A-Z]{2,5}-[A-Z0-9-]{2,}$/i.test(s) || /^[A-Z0-9]{8,20}$/i.test(s);
+  const builtItems = (built?.items || []).filter(x => valid(x.sku));
+  const skipped = (built?.items || []).length - builtItems.length;
+  const combined = { items: [...builtItems, ...(cfg.customSKUs || []).filter(valid).map(s => ({ sku: s, type: 'custom', sources: [{ sheet: '手动添加' }] }))] };
   setInfo = { built, custom: cfg.customSKUs || [], siteUrl: cfg.siteUrl };
   index = SKUMatch.buildIndex(combined);
-  $('footer').textContent = `自有 SKU 集合：${setInfo.built?.count || 0} 条内置 + ${setInfo.custom.length} 条手动 · 数据来自 ${setInfo.built?.source || '—'}`;
+  $('footer').textContent = `自有 SKU 集合：${setInfo.built?.count || 0} 条内置（${skipped} 条表头元数据已忽略）+ ${setInfo.custom.length} 条手动 · 数据来自 ${setInfo.built?.source || '—'}`;
 }
 
 function render(data) {
@@ -53,17 +63,22 @@ function render(data) {
     : (r.candidates.length ? '扫描到：' + r.candidates.map(c => esc(c.sku)).join('、') : '请在商品详情页使用')) + '</small>';
 
   const specs = (data.specs || []).map(s => '<li>' + esc(s) + '</li>').join('');
-  const imgs = (data.images || []).slice(0, 6).map(u =>
+  const thumbs = (list, alt) => (list || []).slice(0, 8).map(u =>
     '<a class="img-link" href="' + esc(u) + '" target="_blank" title="' + esc(u) + '">' +
-    '<img class="thumb" src="' + esc(u) + '" alt="商品图" loading="lazy" ' +
+    '<img class="thumb" src="' + esc(u) + '" alt="' + esc(alt) + '" loading="lazy" ' +
     'onerror="this.style.display=\'none\';this.parentNode.textContent=\'图加载失败·点开\'" ' +
     zoomAttr() +
     '</a>').join('');
+  const angleImgs = thumbs(data.images, '商品多角度图');
+  const reviewImgs = thumbs(data.reviewImages, '买家评论实拍图');
+  const counts = data.imageCounts || {};
   $('product').innerHTML =
     '<h3>商品信息</h3>' +
     '<div class="name">' + esc(data.name || '未识别到名称') + '</div>' +
     '<div class="meta">' + esc(data.url) + (data.price ? ' · 价格 ' + esc(data.price) : '') + '</div>' +
-    (imgs ? '<div style="margin-top:8px">' + imgs + '</div>' : '') +
+    (angleImgs ? '<h3>商品多角度图（' + (counts.angles ?? (data.images || []).length) + ' 张）</h3><div>' + angleImgs + '</div>' : '') +
+    (reviewImgs ? '<h3>买家评论实拍图（' + (counts.reviews ?? (data.reviewImages || []).length) + ' 张）</h3><div>' + reviewImgs + '</div>'
+                : '<div class="meta" style="margin-top:8px">该商品暂无买家评论图片</div>') +
     (specs ? '<h3>规格描述</h3><div class="spec"><ul>' + specs + '</ul></div>' : '<div class="meta" style="margin-top:8px">未识别到规格描述</div>') +
     (r.hits.length ? '<h3>重复依据</h3>' + r.hits.map(h => {
       const it = h.item || {};
@@ -94,11 +109,22 @@ async function scan() {
 
 $('scan').onclick = scan;
 $('lightbox').onclick = () => { $('lightbox').style.display = 'none'; $('lightbox-img').src = ''; };
+// 图库多角度图 + 买家评论图一起送底图库比对；顺序即结果分组顺序。
+function queryImageList() {
+  const all = [], seen = new Set();
+  for (const u of [...(current?.images || []), ...(current?.reviewImages || [])]) {
+    if (!u || seen.has(u)) continue;
+    seen.add(u); all.push(u);
+    if (all.length >= 12) break;   // 线上工具 autoImportFromQuery 上限 12 张
+  }
+  return all;
+}
 function galleryUrl() {
+  queryImages = queryImageList();
   const base = setInfo?.siteUrl || 'https://product-image-match.app.workbuddy.host/?sharecode=MTCP4KDYCY';
   const u = new URL(base);
-  for (const img of (current?.images || []).slice(0, 8)) u.searchParams.append('img', img);
-  if (u.searchParams.has('img')) u.searchParams.set('autorun', '1');
+  for (const img of queryImages) u.searchParams.append('img', img);
+  if (queryImages.length) u.searchParams.set('autorun', '1');
   return u.toString();
 }
 async function pollGallery(tabId, attempt = 0) {
@@ -108,27 +134,39 @@ async function pollGallery(tabId, attempt = 0) {
     const out = await chrome.scripting.executeScript({
       target: { tabId },
       func: () => {
-        const cards = [...document.querySelectorAll('#results article.card')];
-        const items = cards.slice(0, 8).map(card => {
+        // 线上工具为每张导入图生成一个 section.result-block，顺序 = img 参数顺序；
+        // 汇总表是 div.summary-panel，不参与计数，故 section 索引可直接映射回查询图。
+        const sections = [...document.querySelectorAll('#results > section')];
+        const items = [];
+        sections.forEach((sec, i) => {
+          const card = sec.querySelector('article.card');
+          if (!card) return;
           const im = card.querySelector('img');
-          return {
+          items.push({
+            index: i,
             title: card.querySelector('h3')?.textContent?.trim() || '图库候选',
             sub: card.querySelector('.body .sub')?.textContent?.trim().slice(0, 90) || '',
             src: im ? new URL(im.currentSrc || im.src, location.href).href : ''
-          };
+          });
         });
         return { done: /查找完成|导入失败|失败/.test(document.querySelector('#query-status')?.textContent || ''), items };
       }
     });
     const r = out?.[0]?.result;
-    if (r?.items?.length) { renderMatches(r.items.map((x, i) => ({ ...x, query: current?.images?.[i] || current?.images?.[0] }))); return; }
+    if (r?.items?.length) {
+      renderMatches(r.items.slice(0, 8).map(x => ({
+        ...x,
+        query: queryImages[x.index] || current?.images?.[0] || ''
+      })));
+      return;
+    }
     if (r?.done) { resetMatches('图库对比完成，未找到匹配图'); return; }
   } catch { /* 页面尚未加载完，继续等 */ }
   if (attempt < 60) setTimeout(() => pollGallery(tabId, attempt + 1), 2500);
   else resetMatches('图库对比超时，可点“图片对比工具”重试');
 }
 async function openGalleryCompare() {
-  if (!current?.images?.length) { resetMatches('未扫描到商品图'); return; }
+  if (!queryImageList().length) { resetMatches('未扫描到商品图或买家评论图'); return; }
   const url = galleryUrl();
   resetMatches('正在后台与图库对比…');
   try {
@@ -148,7 +186,8 @@ $('copy').onclick = async () => {
     '商品链接：' + current.url,
     'SKU：' + (current.skuCandidates || []).map(x => x.sku).join('、'),
     '规格：', ...(current.specs || []),
-    '主图：', ...(current.images || [])
+    '商品多角度图：', ...(current.images || []),
+    '买家评论实拍图：', ...(current.reviewImages || [])
   ].join('\n');
   try { await navigator.clipboard.writeText(text); $('status').textContent = '已复制扫描结果'; }
   catch { $('status').textContent = '复制失败，请手动选择文本'; }
