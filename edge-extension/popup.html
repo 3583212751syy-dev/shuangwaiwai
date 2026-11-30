@@ -17,6 +17,7 @@ button{cursor:pointer;border:0;border-radius:6px;padding:8px 12px;font-size:13px
 .secondary{background:#e5e7eb;color:#111827}
 .row{display:flex;gap:8px;margin-top:8px}
 .row button{flex:1}
+#status{margin-top:8px;padding:7px 9px;border-radius:6px;background:#eef2ff;color:#3730a3;font-size:12px}
 #verdict{margin:12px 0;padding:10px;border-radius:8px;font-weight:600}
 #verdict.dup{background:#fee2e2;color:#991b1b}
 #verdict.safe{background:#dcfce7;color:#166534}
@@ -25,6 +26,7 @@ button{cursor:pointer;border:0;border-radius:6px;padding:8px 12px;font-size:13px
 h3{font-size:13px;margin:12px 0 6px;border-bottom:1px solid #e5e7eb;padding-bottom:4px}
 .name{font-weight:600;font-size:14px;line-height:1.35}
 .meta{color:#6b7280;font-size:12px}
+.notice{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:6px;padding:6px 8px;font-size:11px;margin-top:8px}
 .spec{background:#fff;border:1px solid #e5e7eb;border-radius:6px;padding:8px;margin:6px 0;max-height:130px;overflow:auto}
 .spec li{margin:2px 0}
 img.thumb{width:78px;height:78px;object-fit:contain;background:#fff;border:1px solid #e5e7eb;border-radius:6px;margin:0 6px 6px 0;cursor:zoom-in}
@@ -35,30 +37,34 @@ img.thumb{width:78px;height:78px;object-fit:contain;background:#fff;border:1px s
 #lightbox span{position:absolute;top:8px;right:12px;color:#fff;font-size:22px;cursor:pointer}
 .hit{background:#fff;border:1px solid #fca5a5;border-radius:6px;padding:6px 8px;margin:4px 0}
 .cand{color:#4b5563;font-size:12px}
-.match-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
-.match-box{background:#fff;border:1px solid #e5e7eb;border-radius:6px;padding:6px;min-width:0}
-.match-box h4{margin:0 0 4px;font-size:11px;color:#6b7280;font-weight:600}
-.match-box img{width:100%;height:78px;object-fit:contain;background:#f9fafb;border-radius:4px;cursor:zoom-in}
+/* 图片位置固定：每组独立成行，左格恒为网页图、右格恒为图库匹配图，一一对应不漂移 */
+.match-grid{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.match-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#fff;border:1px solid #e5e7eb;border-radius:6px;padding:6px}
+.match-box{min-width:0}
+.match-box h4{margin:0 0 4px;font-size:11px;color:#6b7280;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.match-box img{width:100%;height:78px;object-fit:contain;background:#f9fafb;border:1px solid #f3f4f6;border-radius:4px;cursor:zoom-in}
 .match-box .meta{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
 .hidden{display:none!important}
 footer{padding:8px 14px;color:#9ca3af;font-size:11px;border-top:1px solid #e5e7eb;margin-top:10px}
 </style>
 </head>
 <body>
-<header><b>选品排重助手</b><a href="options.html" target="_blank">SKU 集合设置</a></header>
+<header><b>选品排重助手</b><a href="options.html" target="_blank">后台与 SKU 设置</a></header>
 <main>
-  <button id="scan" class="primary">一键扫描当前网页</button>
-  <div id="status" class="meta" style="margin-top:8px"></div>
+  <button id="scan" class="primary">重新扫描本页（仅手动点击时）</button>
+  <div id="status" class="meta">正在读取后台固定结果…</div>
   <div id="verdict" class="unknown">尚未扫描</div>
   <div id="product"></div>
   <div id="match-panel" class="hidden">
     <h3>图库匹配图 <span id="match-status" class="meta"></span></h3>
     <div id="match-grid" class="match-grid"></div>
+    <div class="notice">视觉「疑似同款」未经真实基准验证，仅供参考；重复判定以上方 SKU 命中为准。</div>
   </div>
   <div class="row">
-    <button id="compare" class="secondary">图片对比工具</button>
+    <button id="compare" class="secondary">打开线上工具复核</button>
     <button id="copy" class="secondary">复制扫描结果</button>
   </div>
+  <div class="meta" style="margin-top:8px">商品页加载后由后台自动扫描并固定结果；关闭再打开面板不会重新处理。</div>
 </main>
 <footer id="footer"></footer>
 <div id="lightbox" title="点击关闭"><span>✕</span><img id="lightbox-img" alt=""></div>

@@ -2,34 +2,71 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>SKU 集合设置</title>
+<title>后台与 SKU 设置</title>
 <style>
 body{margin:0;padding:24px;width:620px;font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1f2937;background:#f9fafb}
 h1{font-size:18px;margin:0 0 8px}
-textarea{width:100%;height:140px;font:13px/1.5 monospace;padding:10px;border:1px solid #d1d5db;border-radius:6px;background:#fff}
-input{width:100%;padding:8px;border:1px solid #d1d5db;border-radius:6px;background:#fff}
-button{cursor:pointer;border:0;border-radius:6px;background:#2563eb;color:#fff;font-weight:600;padding:9px 16px;margin-top:10px}
+h3{font-size:14px;margin:18px 0 6px}
+textarea{width:100%;height:110px;font:13px/1.5 monospace;padding:10px;border:1px solid #d1d5db;border-radius:6px;background:#fff}
+input[type=text],input[type=number]{width:100%;padding:8px;border:1px solid #d1d5db;border-radius:6px;background:#fff}
+input[type=number]{width:110px}
+label{display:flex;align-items:center;gap:8px;margin:6px 0}
+button{cursor:pointer;border:0;border-radius:6px;background:#2563eb;color:#fff;font-weight:600;padding:9px 16px;margin-top:16px}
 .meta{color:#6b7280;font-size:12px}
 #status{margin-top:8px;font-weight:600}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:14px;margin-top:12px}
 </style>
 </head>
 <body>
-<h1>SKU 集合设置</h1>
-<p class="meta">内置集合来自金山文档「选品定价表.xlsx」（产品排重 G 列 + 通用品 G 列 + 主管审核备注里的 MLM 平台 ID）。这里可补充手动 SKU，每行一个，追加到内置集合。</p>
-<h3>手动追加 SKU</h3>
-<textarea id="skus" placeholder="ZLP-A1836A&#10;MLM2850659521"></textarea>
-<h3 style="margin-top:16px">图片对比工具地址</h3>
-<input id="site" value="https://product-image-match.app.workbuddy.host/?sharecode=MTCP4KDYCY">
+<h1>后台与 SKU 设置</h1>
+<p class="meta">商品页加载后由后台自动扫描并与底图库比对，结果按商品链接固定保存；打开面板只读缓存，不会每点一下重新做。</p>
+
+<div class="card">
+  <h3>后台自动处理</h3>
+  <label><input type="checkbox" id="autoProcess"> 商品页加载后自动在后台扫描 + 比对（关闭后仅手动点击才处理）</label>
+  <label>结果固定有效期（小时）：<input type="number" id="ttlHours" min="1" max="720" value="24"></label>
+  <label><input type="checkbox" id="keepGalleryTab"> 比对完成后保留图库标签（默认自动关闭，不打扰）</label>
+  <div class="meta" style="margin-top:6px">同一商品、同一批图片在有效期内不重跑；图片变了或过期才重新处理。</div>
+  <h3>自动处理的站点域名（逗号分隔）</h3>
+  <input type="text" id="autoSites" placeholder="mercadolibre.com,mercadolivre.com.br">
+</div>
+
+<div class="card">
+  <h3>图片对比工具地址</h3>
+  <input type="text" id="site">
+  <h3>手动追加 SKU（每行一个）</h3>
+  <textarea id="skus" placeholder="ZLP-A1836A&#10;MLM2850659521"></textarea>
+  <div class="meta">内置集合来自金山文档「选品定价表.xlsx」（产品排重 A 列 + 通用品 G 列 + 主管审核备注里的 MLM 平台 ID）。</div>
+</div>
+
 <button id="save">保存</button>
 <div id="status"></div>
 <script>
 const $=id=>document.getElementById(id);
-chrome.storage.local.get({customSKUs:[],siteUrl:'https://product-image-match.app.workbuddy.host/?sharecode=MTCP4KDYCY'},cfg=>{
-  $('skus').value=(cfg.customSKUs||[]).join('\n');$('site').value=cfg.siteUrl||'';
+const DEFAULTS={
+  autoProcess:true,ttlHours:24,keepGalleryTab:false,
+  siteUrl:'https://product-image-match.app.workbuddy.host/?sharecode=MTCP4KDYCY',
+  autoSites:'mercadolibre.com,mercadolibre.com.mx,mercadolibre.com.ar,mercadolibre.com.co,mercadolivre.com.br'
+};
+chrome.storage.local.get({...DEFAULTS,customSKUs:[]},cfg=>{
+  $('autoProcess').checked=cfg.autoProcess!==false;
+  $('keepGalleryTab').checked=!!cfg.keepGalleryTab;
+  $('ttlHours').value=cfg.ttlHours??24;
+  $('autoSites').value=cfg.autoSites||'';
+  $('site').value=cfg.siteUrl||'';
+  $('skus').value=(cfg.customSKUs||[]).join('\n');
 });
 $('save').onclick=()=>{
   const list=$('skus').value.split(/[\r\n,;]+/).map(s=>s.trim()).filter(Boolean);
-  chrome.storage.local.set({customSKUs:list,siteUrl:$('site').value.trim()},()=>{$('status').textContent='已保存 '+list.length+' 条手动 SKU';});
+  const patch={
+    customSKUs:list,
+    siteUrl:$('site').value.trim(),
+    autoProcess:$('autoProcess').checked,
+    keepGalleryTab:$('keepGalleryTab').checked,
+    ttlHours:Math.max(1,Number($('ttlHours').value)||24),
+    autoSites:$('autoSites').value.trim()
+  };
+  chrome.storage.local.set(patch,()=>{$('status').textContent='已保存（'+list.length+' 条手动 SKU，后台配置即时生效）';});
 };
 </script>
 </body>
