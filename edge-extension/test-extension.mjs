@@ -10,7 +10,9 @@ const ok = (name, fn) => { fn(); console.log('PASS', name); pass++; };
 const set = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'sku-set.json'), 'utf8'));
 const idx = S.buildIndex(set);
 ok('SKU 集合数量与来源', () => {
-  assert.ok(set.count >= 1800, '自有 SKU 应覆盖产品排重 A 列 + 通用品 G 列');
+  // 2026-11-30 按金山文档最新真值重建：产品排重 A 列 1727(MLM)+6(ASIN) + 通用品 G 列新增
+  // = 1762（表格清理过：旧集合中 96 条已从表中移除，故不再用旧阈值 1800）。
+  assert.ok(set.count >= 1700, '自有 SKU 应覆盖产品排重 A 列 + 通用品 G 列');
   assert.ok(set.items.some(x => x.sku === 'MLM4405140516'));
   assert.ok(set.items.some(x => x.sku === 'MLM2011620355'));
 });
@@ -28,10 +30,11 @@ ok('文本提取 MLM 与内部 SKU', () => {
   assert.ok(ids.includes('ZLP-A1836A'));
 });
 
-ok('重复判定：命中平台 ID', () => {
-  const r = S.verdict(['MLM3137701327'], idx);
+ok('重复判定：命中平台 ID（通用品 G 列，13-14 位长 ID）', () => {
+  // MLM3137701327 已随表格清理从集合移除（2026-11-30），改用现集合中仅通用品来源的长 ID。
+  const r = S.verdict(['MLM208032364198'], idx);
   assert.equal(r.duplicate, true);
-  assert.equal(r.hits[0].sku, 'MLM3137701327');
+  assert.equal(r.hits[0].sku, 'MLM208032364198');
 });
 
 ok('重复判定：产品排重 A 列编号命中', () => {
@@ -125,7 +128,8 @@ ok('页面文本只取标注 ID，忽略相关推荐', () => {
 // 自有 SKU 集合：截图中的产品排重 A 列与通用品 G 列编号都在集合里
 ok('自建 SKU 集合包含截图中的同行SKU', () => {
   const set = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'sku-set.json'), 'utf8'));
-  assert.ok(set.count >= 1800, 'SKU 数量应覆盖两张表，实际 ' + set.count);
+  // 2026-11-30 表格真值刷新后为 1762（见文件顶部说明），旧阈值 1800 已过期。
+  assert.ok(set.count >= 1700, 'SKU 数量应覆盖两张表，实际 ' + set.count);
   const ids = new Set(set.items.map(i => i.sku));
   for (const s of ['MLM4405140516', 'MLM2011620355', 'MLM2226332683', 'MLM1409046617']) {
     assert.ok(ids.has(s), '缺少截图中的 SKU ' + s);
