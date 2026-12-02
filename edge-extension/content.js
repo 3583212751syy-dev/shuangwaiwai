@@ -123,6 +123,10 @@
         add(el.currentSrc);
         add(el.dataset?.src || el.getAttribute?.('data-original'));
         if (el.srcset) for (const part of el.srcset.split(',')) add(part.trim().split(/\s+/)[0]);
+        // 美客多部分图库格的 <img> 是缩略图/占位，原图 -O 只挂在外层 <a href> 上；
+        // 只取 <img> 会漏掉这些角度（实测漏 2 张）。把图库锚点的 href 一起收。
+        const a = el.closest?.('a') || (el.parentElement?.closest?.('a'));
+        if (a?.href && /mlstatic/.test(a.href)) add(a.href);
       }
     };
     // 只在平台自己的商品图库容器里取。用户实测旧版把页面左侧第三方选品工具的图
@@ -275,9 +279,76 @@
     };
   }
 
+  /* ---------- 就地展示：当前页 iframe 承载图库 + 结果对比浮层 ---------- */
+  const PANEL_ID = '__wbComparePanel';
+  const IFRAME_ID = '__wbGalleryFrame';
+  function removePanel() {
+    const p = document.getElementById(PANEL_ID);
+    if (p) p.remove();
+  }
+  // 结果浮层：有同款/相似直接列出「网页图 ↔ 图库图」；无同款也弹一条明确结论。
+  // 不抢焦点、不遮挡整页、可随时关闭，用户不点也不影响后台处理。
+  function showVerdict(msg) {
+    removePanel();
+    const panel = document.createElement('div');
+    panel.id = PANEL_ID;
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    const bg = dark ? '#1f2937' : '#ffffff', fg = dark ? '#f3f4f6' : '#1f2937';
+    const border = dark ? '#4b5563' : '#d1d5db';
+    panel.style.cssText = `position:fixed;right:18px;bottom:18px;width:min(420px,92vw);max-height:78vh;overflow:auto;` +
+      `background:${bg};color:${fg};border:1px solid ${border};border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.28);` +
+      `z-index:2147483600;font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;`;
+    const safe = s => clean(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const hasMatches = (msg.matches || []).length > 0;
+    const head = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid ${border}">` +
+      `<div><b style="font-size:15px">${hasMatches ? '发现同款/相似' : '图库比对结果'}</b>` +
+      `<div style="font-size:12px;opacity:.75;margin-top:2px">${safe(msg.title || '')}</div></div>` +
+      `<button id="__wbClose" title="关闭" style="border:0;background:transparent;color:${fg};font-size:20px;line-height:1;cursor:pointer">×</button></div>`;
+    let body = '';
+    if (hasMatches) {
+      body = '<div style="padding:10px 16px 16px">' +
+        msg.matches.map(x => `<div style="display:flex;gap:10px;margin:10px 0;padding:10px;border:1px solid ${border};border-radius:10px">` +
+          `<div style="flex:1;min-width:0"><div style="font-size:12px;opacity:.75">${safe(x.kind || '网页图')}</div>` +
+          (x.query ? `<img src="${safe(x.query)}" style="width:100%;height:120px;object-fit:contain;background:#fafbf9;border-radius:6px" referrerpolicy="no-referrer">` : '') + '</div>' +
+          `<div style="flex:1;min-width:0"><div style="font-size:12px;opacity:.75">图库 · ${safe(x.title || '候选')}</div>` +
+          (x.src ? `<img src="${safe(x.src)}" style="width:100%;height:120px;object-fit:contain;background:#fafbf9;border-radius:6px" referrerpolicy="no-referrer">` : '') + '</div>' +
+          `</div>`).join('') + '</div>';
+    } else {
+      const why = msg.error ? '比对未完成：' + msg.error : '系统与底图库逐张比对后，没有找到可靠的同款或相似款。';
+      body = `<div style="padding:18px 16px;opacity:.9">${safe(why)}</div>`;
+    }
+    panel.innerHTML = head + body;
+    document.body.appendChild(panel);
+    panel.querySelector('#__wbClose').onclick = removePanel;
+  }
+  // 当前页 iframe 承载：把底图库嵌进商品页，就地送检，不新开标签页。
+  function embedGallery(url) {
+    let f = document.getElementById(IFRAME_ID);
+    if (!f) {
+      f = document.createElement('iframe');
+      f.id = IFRAME_ID;
+      f.setAttribute('title', '底图库比对');
+      f.setAttribute('referrerpolicy', 'no-referrer');
+      f.style.cssText = 'position:fixed;right:18px;top:18px;width:min(520px,94vw);height:min(680px,86vh);' +
+        'border:1px solid #d1d5db;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.3);z-index:2147483599;background:#fff';
+      document.body.appendChild(f);
+    }
+    f.src = url;   // 同源策略下父页读不到内部 DOM，由后台把观察器注入该 iframe 回传结果
+  }
+
   window[KEY] = (msg, sender, reply) => {
     if (msg?.type === 'WB_SCAN_PAGE_V2') {
       try { reply({ ok: true, data: scan() }); }
+      catch (e) { reply({ ok: false, error: String(e?.message || e) }); }
+      return true;
+    }
+    if (msg?.type === 'WB_EMBED_GALLERY') {
+      try { embedGallery(msg.url); reply({ ok: true }); }
+      catch (e) { reply({ ok: false, error: String(e?.message || e) }); }
+      return true;
+    }
+    if (msg?.type === 'WB_SHOW_VERDICT') {
+      try { showVerdict(msg); reply({ ok: true }); }
       catch (e) { reply({ ok: false, error: String(e?.message || e) }); }
       return true;
     }

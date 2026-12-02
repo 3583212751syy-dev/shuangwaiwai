@@ -56,7 +56,9 @@
   const check = () => {
     const s = statusText();
     if (/查找完成/.test(s)) { send(true); return; }
-    if (/(导入失败|自动导入失败|查找失败|网页图片导入失败)/.test(s)) { send(false, s); return; }
+    // 覆盖模型下载断流/加载失败等真实错误，让后台能立即如实报错并重试，
+    // 而不是干等 120 秒兜底才收口。
+    if (/(导入失败|自动导入失败|查找失败|网页图片导入失败|模型加载失败|加载失败|网络断流|下载失败|加载模型.*失败|error|failed)/i.test(s)) { send(false, s); return; }
   };
 
   obs = new MutationObserver(check);

@@ -14,6 +14,9 @@ const DEFAULTS = {
   autoProcess: true,
   ttlHours: 24,
   keepGalleryTab: false,
+  galleryMode: 'background',  // background=后台静默标签；iframe=嵌在当前商品页
+  notifyMode: 'both',         // both=页面浮层+桌面通知；page=仅浮层；desktop=仅桌面；off=不通知
+  autoRetry: 2,               // 模型卡住/失败时自动重试次数（如实告知，不假报结果）
   siteUrl: 'https://product-image-match.app.workbuddy.host/?sharecode=MTCP4KDYCY',
   autoSites: 'mercadolibre.com,mercadolibre.com.mx,mercadolibre.com.ar,mercadolibre.com.co,mercadolivre.com.br'
 };
@@ -66,6 +69,62 @@ function broadcast(productUrl, result) {
     if (p && typeof p.catch === 'function') p.catch(() => {});
   } catch { /* 没有接收方时忽略 */ }
 }
+
+/* 结果出来就主动告诉用户——不管有没有同款。
+ * 双通道：① 给商品页 content script 发 WB_SHOW_VERDICT，就地弹浮层；
+ *        ② Windows 桌面通知（notifyMode=both/desktop 时）。
+ * 绝不因为"没匹配到"就静默：无同款也是一条明确结论。 */
+async function notifyUser(productUrl, result) {
+  const c = await cfg();
+  const mode = c.notifyMode || 'both';
+  if (mode === 'off') return;
+  const n = result.matches?.length || 0;
+  const title = n > 0 ? `发现 ${n} 组同款/相似` : '图库比对完成 · 未找到同款';
+  let msg = (result.scan?.name || '').slice(0, 60) || productUrl.slice(0, 60);
+  if (result.error) msg = '比对未完成：' + result.error;
+  // ① 页面浮层（就地展示对比内容，由 content.js 渲染）
+  if (mode === 'both' || mode === 'page') {
+    try {
+      const tabs = await productTabs(productUrl);
+      for (const t of tabs) {
+        chrome.tabs.sendMessage(t.id, {
+          type: 'WB_SHOW_VERDICT',
+          title, message: msg,
+          matches: n > 0 ? result.matches : [],
+          state: result.state, error: result.error || ''
+        }).catch(() => {});
+      }
+    } catch { /* 页面已关闭则忽略 */ }
+  }
+  // ② 桌面通知（同时记一条审计日志，便于确认"确实通知过"，也供排障）
+  let noticeSent = false;
+  if ((mode === 'both' || mode === 'desktop') && chrome.notifications?.create) {
+    try {
+      chrome.notifications.create(`wb-${hash(productUrl)}-${now()}`, {
+        type: 'basic',
+        iconUrl: chrome.runtime.getURL('icon.png'),
+        title: '选品排重助手 · ' + title,
+        message: msg,
+        priority: 1
+      }, () => {});
+      noticeSent = true;
+    } catch { /* 通知权限被拒则忽略，浮层仍会显示 */ }
+  }
+  try {
+    const log = (await chrome.storage.local.get('wbNoticeLog')).wbNoticeLog || [];
+    log.push({ at: now(), title, message: msg, state: result.state, noticeSent, matches: n });
+    await chrome.storage.local.set({ wbNoticeLog: log.slice(-50) });
+  } catch { /* 审计失败不影响主流程 */ }
+}
+
+/* 模型加载卡住/失败判定：这类错误是"如实告知 + 自动重试"，不是成功结果。
+ * 只有明确拿到候选图（matches>0）或工具报"查找完成"才算成功。 */
+function isRetryableFailure(msg) {
+  const s = ((msg.error || '') + ' ' + (msg.status || '')).toLowerCase();
+  if (msg.done === true) return false;                      // 工具明确完成，即便 0 结果也不重试
+  if ((msg.items || []).length > 0) return false;            // 已拿到候选图，不重试
+  return /超时|卡住|失败|timeout|模型|加载|导入失败|查找失败|error|network|断流/.test(s);
+}
 async function writeResult(productUrl, patch) {
   const all = await readCache();
   const prev = all[productUrl] || {};
@@ -89,6 +148,22 @@ function isProductUrl(url, c) {
     const sites = String(c.autoSites || '').split(/[,\s]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
     return sites.some(s => h === s || h.endsWith('.' + s));
   } catch { return false; }
+}
+
+// 找承载该商品页的标签：tabs.query({url}) 对带动态参数的 URL 匹配不稳，
+// 改成遍历后用 URL 前缀比对，命中商品页 host+路径即可。
+async function productTabs(productUrl) {
+  let target;
+  try { target = new URL(productUrl); } catch { return []; }
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({}); } catch { return []; }
+  return tabs.filter(t => {
+    if (!t?.url || isGalleryUrl(t.url)) return false;
+    try {
+      const u = new URL(t.url);
+      return u.hostname === target.hostname && u.pathname === target.pathname;
+    } catch { return false; }
+  });
 }
 
 async function getGalleryTabId() {
@@ -146,10 +221,23 @@ async function ensureResult(tabId, productUrl, force) {
     runCount: (prev?.runCount || 0) + 1
   });
   if (!g) {
-    return { result: await writeResult(productUrl, { state: 'done', error: '未扫描到可比对图片' }) };
+    const r = await writeResult(productUrl, { state: 'done', error: '未扫描到可比对图片', retryCount: 0 });
+    await notifyUser(productUrl, r);   // 无可比对图也要告诉用户，不静默
+    return { result: r };
   }
-  await openGalleryTab(g.url);
-  return { started: true, sig: g.sig };
+  await writeResult(productUrl, { galleryUrl: g.url, retryCount: 0 });
+  if (c.galleryMode === 'iframe') {
+    // 当前页 iframe 模式：让商品页 content.js 就地嵌入图库 iframe，不新开标签
+    try {
+      const tabs = await productTabs(productUrl);
+      for (const t of tabs) chrome.tabs.sendMessage(t.id, {
+        type: 'WB_EMBED_GALLERY', url: g.url, wbFor: productUrl
+      }).catch(() => {});
+    } catch { /* 页面不可用则回退到后台标签 */ await openGalleryTab(g.url); }
+  } else {
+    await openGalleryTab(g.url);
+  }
+  return { started: true, sig: g.sig, mode: c.galleryMode || 'background' };
 }
 
 /* 观察器回传：把「查询图 ↔ 图库候选」显式配对后固定，位置不再依赖对端 DOM 顺序。
@@ -158,6 +246,14 @@ async function finishGallery(msg, senderTabId) {
   const all = await readCache();
   const productUrl = msg.wbFor;
   if (!productUrl) return { error: '缺少 wbFor' };
+  // 只关闭"真正的图库标签"；当前页 iframe 模式 sender 是商品页 tab，绝不能误关。
+  let galleryTabId = null;
+  if (senderTabId != null) {
+    try {
+      const t = await chrome.tabs.get(senderTabId);
+      if (isGalleryUrl(t?.url)) galleryTabId = senderTabId;
+    } catch { /* 标签已关闭 */ }
+  }
   const prev = all[productUrl] || {};
   const imgs = prev.queryImages || msg.imgs || [];
   const angleCount = (prev.scan?.images || []).length;
@@ -172,19 +268,59 @@ async function finishGallery(msg, senderTabId) {
       src: x.src || ''
     };
   }).filter(x => x.query && x.src);   // 只固定「有网页图且有图库图」的有效配对，空组/越界组直接丢掉
+
+  const c = await cfg();
+  const maxRetry = Math.max(0, Number(c.autoRetry ?? 2) || 0);
+  const used = prev.retryCount || 0;
+
+  // 模型卡住/彻底失败：如实告知并在额度内自动重试一次新的图库加载。
+  // 关键：绝不把失败伪装成"完成无同款"——用户明确要求不假报。
+  if (isRetryableFailure(msg) && used < maxRetry) {
+    await writeResult(productUrl, {
+      state: 'matching',
+      retryCount: used + 1,
+      galleryStatus: msg.status || '',
+      error: (msg.error || msg.status || '模型加载不稳定') + ` · 正在自动重试 ${used + 1}/${maxRetry}`,
+      updatedAt: now()   // 刷新 guard 计时，让重试不被 3 分钟防重挡掉
+    });
+    // 换 retry 参数重新打开，绕开任何 CDN/内存缓存，重跑观察器
+    try {
+      const u = new URL(prev.galleryUrl || c.siteUrl);
+      u.searchParams.set('wbRetry', String(used + 1));
+      const retryUrl = u.toString();
+      if (c.galleryMode === 'iframe') {
+        const tabs = await productTabs(productUrl);
+        for (const t of tabs) chrome.tabs.sendMessage(t.id, {
+          type: 'WB_EMBED_GALLERY', url: retryUrl, wbFor: productUrl
+        }).catch(() => {});
+      } else {
+        await openGalleryTab(retryUrl);
+      }
+    } catch { /* 重开失败由下次兜底收口 */ }
+    // 关掉本次的图库标签（仅后台标签模式；iframe 模式 sender 是商品页，绝不能关）
+    if (!c.keepGalleryTab && galleryTabId) {
+      try { await chrome.tabs.remove(galleryTabId); } catch {}
+      if ((await getGalleryTabId()) === galleryTabId) await setGalleryTabId(null);
+    }
+    return { retry: used + 1, state: 'matching' };
+  }
+
+  const finalError = (msg.error || (msg.done ? '' : '图库未完成比对，已固定当前结果'));
   const result = await writeResult(productUrl, {
     state: 'done',
     matches,
     galleryStatus: msg.status || '',
     galleryDone: !!msg.done,
-    error: msg.error || ''
+    error: finalError,
+    retryCount: used
   });
-  const c = await cfg();
-  if (!c.keepGalleryTab && senderTabId) {
-    try { await chrome.tabs.remove(senderTabId); } catch { /* 已关闭 */ }
-    if ((await getGalleryTabId()) === senderTabId) await setGalleryTabId(null);
+  // 结果固定（不管有没有同款、成功还是如实报错）都主动通知用户
+  await notifyUser(productUrl, result);
+  if (!c.keepGalleryTab && galleryTabId) {
+    try { await chrome.tabs.remove(galleryTabId); } catch { /* 已关闭 */ }
+    if ((await getGalleryTabId()) === galleryTabId) await setGalleryTabId(null);
   }
-  return { matches: matches.length, state: result.state };
+  return { matches: matches.length, state: result.state, error: finalError };
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -212,20 +348,39 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;   // 保持消息通道打开，异步响应
 });
 
-/* 商品页加载完成 → 后台自动扫描 + 比对；图库标签就绪 → 注入完成观察器。*/
+/* 商品页加载完成 → 后台自动扫描 + 比对（顶层标签）。*/
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status !== 'complete') return;
   const url = tab?.url || '';
+  // 顶层图库标签就绪 → 注入观察器（iframe 里的图库由下方 webNavigation 注入）
+  if (isGalleryUrl(url)) {
+    injectGalleryObserver(tabId, 0);
+    return;
+  }
   (async () => {
     const c = await cfg();
-    if (isGalleryUrl(url)) {
-      await chrome.scripting.executeScript({ target: { tabId }, files: ['gallery-observer.js'] }).catch(() => {});
-      return;
-    }
     if (!isProductUrl(url, c)) return;
     await ensureResult(tabId, url, false).catch(() => {});
   })();
 });
+
+/* 图库就绪注入观察器：webNavigation 覆盖顶层图库标签 + 当前页内嵌 iframe 两种承载。
+ * frameId 精确落到图库那个 frame，商品页自身不会被误注入。 */
+function injectGalleryObserver(tabId, frameId) {
+  return chrome.scripting.executeScript({
+    target: { tabId, frameIds: [frameId] }, files: ['gallery-observer.js']
+  }).catch(() => {});
+}
+if (chrome.webNavigation?.onCompleted) {
+  chrome.webNavigation.onCompleted.addListener(d => {
+    if (d.frameId == null) return;
+    if (isGalleryUrl(d.url)) injectGalleryObserver(d.tabId, d.frameId);
+  });
+  // iframe 可能在 onCompleted 之后才由 JS 改 src，补充 onReferenceFragmentUpdated 场景
+  chrome.webNavigation.onDOMContentLoaded?.addListener(d => {
+    if (d.frameId != null && isGalleryUrl(d.url)) injectGalleryObserver(d.tabId, d.frameId);
+  });
+}
 
 /* 自愈收口：popup 探测到旧 SW 会写 wbPendingUpgrade 标记后 reload。
  * 新 SW 启动读到此标记 → 给已开的图库标签补注入观察器、把已打开的商品页补扫一遍，
