@@ -64,5 +64,21 @@ loose = compute({"volume": 2000, "length": 1, "width": 1, "height": 1, "weight":
                  "purchase": 35.4, "price": 450, "commission": 0.16})
 assert 0.6 < loose["AD_投产比"] < 0.8 and loose["可做"] is True, (loose["AD_投产比"], loose["可做"])
 
-print("利润公式测试：%s（7 行黄金值 + 4 组边界）" % ("全部通过" if fails == 0 else "%d 项失败" % fails))
+# 配重比硬上限 1000，无例外（用户 2026-12-02 定死）
+heavy = compute({"volume": 1000, "length": 1, "width": 1, "height": 1, "weight": 1.2,
+                 "purchase": 15, "price": 450, "commission": 0.16})
+assert heavy["AP_配重比"] > 1000 and heavy["可做"] is False, heavy["AP_配重比"]
+assert "配重比" in heavy["原因"], heavy["原因"]
+
+# 体积硬上限 2000cm³
+bulky = compute({"volume": 2400, "length": 1, "width": 1, "height": 1, "weight": 0.3,
+                 "purchase": 15, "price": 450, "commission": 0.16})
+assert bulky["可做"] is False and "体积" in bulky["原因"], bulky["原因"]
+
+# 边界：恰好 1000 / 恰好 2000 应放行（不超）
+edge = compute({"volume": 2000, "length": 1, "width": 1, "height": 1, "weight": 2.0,
+                "purchase": 15, "price": 450, "commission": 0.16})
+assert abs(edge["AP_配重比"] - 1000) < 1e-6 and edge["可做"] is True, (edge["AP_配重比"], edge["原因"])
+
+print("利润公式测试：%s（7 行黄金值 + 7 组边界）" % ("全部通过" if fails == 0 else "%d 项失败" % fails))
 sys.exit(1 if fails else 0)

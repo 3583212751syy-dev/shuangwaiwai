@@ -112,8 +112,14 @@ def compute(row):
     AP = R / (Q / 1_000_000) if Q else None
     AQ = "是" if (AP is not None and AP >= 300) else "否"
 
-    # ---- 选品红线（A1: 海运或空运毛利高于15%；A3: 投产比；A2: 配重比）----
+    # ---- 选品红线（A1: 海运或空运毛利高于15%；A3: 投产比；配重比/体积：用户 2026-12-02 定死）----
+    MAX_AO = 1000        # 配重比上限，无例外（覆盖旧"小件可超"口径）
+    MAX_VOLUME = 2000    # 体积上限 cm³
     reasons = []
+    if Q > MAX_VOLUME:
+        reasons.append("体积%.0fcm³ 超 %d" % (Q, MAX_VOLUME))
+    if AP is not None and AP > MAX_AO:
+        reasons.append("配重比%.0f 超 %d" % (AP, MAX_AO))
     if not (AC is not None and AC > 0.15) and not (AA is not None and AA > 0.15):
         reasons.append("海运/空运毛利均未超15%%（海运%.1f%% 空运%.1f%%）" %
                        ((AC or 0) * 100, (AA or 0) * 100))
