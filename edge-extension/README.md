@@ -1,4 +1,4 @@
-# 选品排重助手 · Edge 插件（v1.0.3）
+# 选品排重助手 · Edge 插件（v1.0.4）
 
 商品页加载后由**后台自动扫描 + 后台比对底图库 + 结果固定保存**；打开插件面板只读缓存，
 不再每点一下就重新加载模型、重新扫描、重新比对。
@@ -13,10 +13,15 @@
 2. 点「加载已解压的扩展程序」，选择本目录 `edge-extension`。
 3. 打开任意商品详情页（例：美客多墨西哥商品页），**无需点任何按钮**，后台自动处理；
    点插件图标直接查看已固定的结果。
-4. **升级已有安装：本次改动了 `background.js`（service worker），必须在 `edge://extensions/` 对该插件点一次「重新加载」，否则后台仍是旧代码。**
-   `popup.js` / `content.js` 每次打开面板、每次扫描都会重新读盘，不涉及后台逻辑的改动无需重装。
+4. **升级已有安装：无需手动操作。** 改动了 `background.js`（service worker）后，旧 SW 仍是旧代码；但 `popup.js` 每次打开面板都读盘，会发 `WB_STATUS` 探测后台引擎版本——发现是旧 SW 就显示中文提示「后台引擎版本过旧，正在自动升级」，自动写升级标记并调用 `chrome.runtime.reload()`；新 SW 启动读到标记后，会自动给已打开的图库标签补注入观察器、把已打开的商品页补扫一遍，然后删除标记（只补一次，不会循环）。**全程不需要去 `edge://extensions/` 手点「重新加载」。** 首次升级重载后重开一次面板即可看到结果。
 
-## 本次更新（v1.0.3）：固定处理 + 后台筛选 + 图片位置准确
+## v1.0.4：后台引擎自动自愈（修复 "Receiving end does not exist"）
+
+- **根因**：unpacked 扩展改了 `background.js` 后 Edge 不会自动换掉旧的 service worker；旧 SW 没有 `WB_STATUS` / `WB_REFRESH` / `WB_GET_RESULT` handler，popup 发消息过去就报 `Could not establish connection. Receiving end does not exist.`。
+- **自愈**：popup 打开/点击时先探测引擎（带 2 次重试，避免把 SW 唤醒误判成旧引擎）；探测失败不再抛英文报错，而是自动标记 + `chrome.runtime.reload()`；新 SW 启动补扫已开页面并广播结果给重开的面板。
+- 复测：`tools/probe-selfheal.mjs`（旧 SW 探测/标记/reload + 新 SW 补扫/删除标记/幂等，9 项全绿），其余 5 组回归不破坏。
+
+## v1.0.3：固定处理 + 后台筛选 + 图片位置准确
 
 - **后台自动处理**：`background.js` 监听 `tabs.onUpdated`，商品页（默认美客多各站域名，可在设置里改）加载完成即自动注入扫描并打开图库标签，全程 `active:false`，**不抢前台焦点**。图库标签完成后默认自动关闭。
 - **结果固定，不再重做**：结果按商品 URL 写入 `chrome.storage.local`。幂等键 = 商品 URL + 送检图 URL 顺序；同页同图、结果已固定、在有效期内（默认 24 小时）**直接返回缓存**。额外加了「处理中防重」：比对进行中页面重复 complete / SPA 跳转 / 连点也不会从头再来一遍。只有图片集合变化、结果过期，或用户显式点「重新扫描本页」才重新处理。
@@ -80,6 +85,9 @@ node ../tools/probe-background.mjs
 # 5) 真机端到端：7 项（headless Edge 加载解压扩展，零点击后台处理、关闭重开不重跑、图片配对固定）
 #    自托管商品页 + 模拟图库页，不依赖线上模型；端口可用 WB_CDP_PORT / WB_HTTP_PORT 覆盖
 node ../tools/probe-background-e2e.mjs
+
+# 6) 后台引擎自愈：9 项（旧 SW 探测/标记/reload + 新 SW 补扫/删标记/幂等）
+node ../tools/probe-selfheal.mjs
 ```
 
 真实页快照：`../work/real-product-dom2.html`（11-27 抓取，图库 5 角度 + 1 视频 + 1 张买家评论图）。测试脚本已随仓库入库 `tools/`，其他 AI 可直接复跑。

@@ -42,7 +42,7 @@ const getLocal = keys => {
 };
 const chromeMock = {
   storage: {
-    local: { get: async k => getLocal(k), set: async o => Object.assign(store, o) },
+    local: { get: async k => getLocal(k), set: async o => Object.assign(store, o), remove: async k => { delete store[k]; } },
     session: { get: async () => ({ galleryTabId: session.galleryTabId }), set: async o => Object.assign(session, o) }
   },
   runtime: {

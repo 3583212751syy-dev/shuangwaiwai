@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "选品排重助手 · 网页一键扫描",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "后台自动扫描商品页多角度图与买家评论图、判定 SKU 重复并比对底图库；结果固定保存，打开面板不重做。",
   "permissions": ["activeTab", "scripting", "storage", "tabs"],
   "host_permissions": ["<all_urls>"],

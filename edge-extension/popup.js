@@ -113,9 +113,41 @@ function showResult(result) {
   }
 }
 
+/* 后台引擎自愈：unpacked 扩展改了 background.js 后，必须 reload 才会换掉旧的
+ * service worker；旧 SW 没有 WB_STATUS/WB_REFRESH/WB_GET_RESULT handler，发消息会
+ * 报 "Receiving end does not exist."。这里探测到旧引擎就自动 reload，并写标记让
+ * 新 SW 启动后把已打开的商品页补扫一遍——全程不需要用户去 edge://extensions 手点。 */
+let healing = false;
+async function probeEngine() {
+  // SW 空闲被回收时第一次消息要唤醒它，给一次重试，避免把「正在唤醒」误判成旧引擎
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await Promise.race([
+        chrome.runtime.sendMessage({ type: 'WB_STATUS' }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('probe timeout')), 1800))
+      ]);
+      if (r && r.config) return true;
+    } catch { /* 再试一次 */ }
+  }
+  return false;
+}
+async function selfHeal() {
+  if (healing) return false;
+  healing = true;
+  try {
+    await chrome.storage.local.set({ wbPendingUpgrade: { at: Date.now(), url: currentUrl } });
+  } catch {}
+  $('status').textContent = '后台引擎版本过旧，正在自动升级；升级后会在后台补扫本页，请稍后重新打开面板。';
+  $('verdict').className = 'unknown';
+  $('verdict').textContent = '后台升级中';
+  setTimeout(() => { try { chrome.runtime.reload(); } catch {} }, 1000);
+  return true;
+}
+
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   currentUrl = tab?.url || '';
+  if (!(await probeEngine())) { await selfHeal(); return; }
   const r = await chrome.runtime.sendMessage({ type: 'WB_GET_RESULT', productUrl: currentUrl });
   showResult(r?.result || null);
 }
@@ -123,8 +155,10 @@ async function init() {
 /* 仅显式点击才重跑；后台处理与结果固定均不由此触发。 */
 async function refresh() {
   $('scan').disabled = true;
-  $('status').textContent = '已请求重新处理，后台运行中…';
+  $('status').textContent = '正在检查后台引擎…';
   try {
+    if (!(await probeEngine())) { await selfHeal(); return; }
+    $('status').textContent = '已请求重新处理，后台运行中…';
     const r = await chrome.runtime.sendMessage({ type: 'WB_REFRESH', productUrl: currentUrl });
     if (r?.error) throw new Error(r.error);
     $('status').textContent = '后台处理中，完成后自动固定…';

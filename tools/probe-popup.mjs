@@ -49,12 +49,13 @@ const ctx = {
       onMessage: { addListener: fn => { messageHandler = fn; }, removeListener() {} },
       sendMessage: async msg => {
         sent.push(msg);
+        if (msg.type === 'WB_STATUS') return { config: { autoProcess: true } };  // 引擎正常
         if (msg.type === 'WB_GET_RESULT') return { result: fixedResult };
         if (msg.type === 'WB_REFRESH') return { started: true, sig: 'new' };
         return {};
       }
     },
-    storage: { local: { get: async d => ({ ...d, customSKUs: [], siteUrl: '' }), set: async () => {} } },
+    storage: { local: { get: async d => ({ ...d, customSKUs: [], siteUrl: '' }), set: async () => {}, remove: async () => {} } },
     tabs: {
       query: async () => [{ id: 1, url: PRODUCT }],
       sendMessage: async () => ({}),

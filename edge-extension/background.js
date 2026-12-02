@@ -227,6 +227,28 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   })();
 });
 
+/* 自愈收口：popup 探测到旧 SW 会写 wbPendingUpgrade 标记后 reload。
+ * 新 SW 启动读到此标记 → 给已开的图库标签补注入观察器、把已打开的商品页补扫一遍，
+ * 并把结果广播给可能重新打开的 popup。标记处理后删除，只补扫一次，不会循环。 */
+async function finishPendingUpgrade() {
+  let pending;
+  try { pending = (await chrome.storage.local.get('wbPendingUpgrade')).wbPendingUpgrade; }
+  catch { return; }
+  if (!pending) return;
+  await chrome.storage.local.remove('wbPendingUpgrade');
+  const c = await cfg();
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({}); } catch { return; }
+  for (const t of tabs) {
+    const url = t?.url || '';
+    if (isGalleryUrl(url)) {
+      await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gallery-observer.js'] }).catch(() => {});
+    } else if (isProductUrl(url, c)) {
+      await ensureResult(t.id, url, false).catch(() => {});
+    }
+  }
+}
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.get(DEFAULTS, cur => chrome.storage.local.set({ ...DEFAULTS, ...(cur || {}) }));
 });
+finishPendingUpgrade();
