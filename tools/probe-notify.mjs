@@ -32,12 +32,14 @@ function makeChrome(opts = {}) {
   ];
   const cfg = {
     autoProcess: true, ttlHours: 24, keepGalleryTab: false, galleryMode: 'background',
-    notifyMode: 'both', autoRetry: 2,
+    notifyMode: 'both', autoRetry: 2, wbIframeDefaultMigrated: true,
     siteUrl: 'https://product-image-match.app.workbuddy.host/?sharecode=x',
     autoSites: 'mercadolibre.com.mx'
   };
   Object.assign(cfg, opts.cfg || {});
   if (opts.storage) Object.assign(storage.local, opts.storage);
+  // 让显式声明的 cfg（含 galleryMode）真正参与 cfg()，覆盖 DEFAULTS 默认
+  Object.assign(storage.local, cfg);
   return {
     _state: { storage, sent, tabMsgs, notices, created, removed, updated, tabs, cfg },
     chrome: {

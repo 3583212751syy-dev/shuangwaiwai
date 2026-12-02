@@ -14,7 +14,7 @@ const DEFAULTS = {
   autoProcess: true,
   ttlHours: 24,
   keepGalleryTab: false,
-  galleryMode: 'background',  // background=后台静默标签；iframe=嵌在当前商品页
+  galleryMode: 'iframe',      // iframe=当前商品页内嵌（默认，不开新标签）；background=后台静默标签
   notifyMode: 'both',         // both=页面浮层+桌面通知；page=仅浮层；desktop=仅桌面；off=不通知
   autoRetry: 2,               // 模型卡住/失败时自动重试次数（如实告知，不假报结果）
   siteUrl: 'https://product-image-match.app.workbuddy.host/?sharecode=MTCP4KDYCY',
@@ -404,6 +404,17 @@ async function finishPendingUpgrade() {
   }
 }
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.storage.local.get(DEFAULTS, cur => chrome.storage.local.set({ ...DEFAULTS, ...(cur || {}) }));
+  // 升级/新装都强制默认「当前页 iframe」；其余保留用户既有配置
+  chrome.storage.local.get(DEFAULTS, cur => chrome.storage.local.set({ ...DEFAULTS, ...(cur || {}), galleryMode: 'iframe' }));
 });
+/* 一次性迁移：老用户本地存的是 background，改 DEFAULTS 不会覆盖已存值。
+ * 升级后启动强制切到 iframe 并打标记；标记存在后不再改，尊重用户之后手动切回。 */
+async function migrateIframeDefault() {
+  try {
+    const st = await chrome.storage.local.get('wbIframeDefaultMigrated');
+    if (st.wbIframeDefaultMigrated) return;
+    await chrome.storage.local.set({ galleryMode: 'iframe', wbIframeDefaultMigrated: true });
+  } catch { /* 忽略 */ }
+}
+migrateIframeDefault();
 finishPendingUpgrade();

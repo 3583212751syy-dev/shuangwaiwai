@@ -24,7 +24,8 @@ const scanData = {
   scannedAt: new Date().toISOString()
 };
 
-const store = {};        // chrome.storage.local
+// 本探针专门测「后台标签分支」：显式声明 background + 迁移已完成，避免启动迁移覆盖为 iframe
+const store = { galleryMode: 'background', wbIframeDefaultMigrated: true };        // chrome.storage.local
 const session = {};      // chrome.storage.session
 const created = [];      // 创建的标签
 const removed = [];      // 关闭的标签

@@ -27,9 +27,9 @@ button{cursor:pointer;border:0;border-radius:6px;background:#2563eb;color:#fff;f
   <label>结果固定有效期（小时）：<input type="number" id="ttlHours" min="1" max="720" value="24"></label>
   <label><input type="checkbox" id="keepGalleryTab"> 比对完成后保留图库标签（默认自动关闭，不打扰）</label>
   <div class="meta" style="margin-top:6px">同一商品、同一批图片在有效期内不重跑；图片变了或过期才重新处理。</div>
-  <h3>图库比对在哪里跑</h3>
-  <label><input type="radio" name="galleryMode" value="background" checked> 后台静默标签（推荐：标签栏会多一个，但绝不弹到你前台、不拖慢商品页）</label>
-  <label><input type="radio" name="galleryMode" value="iframe"> 当前商品页内嵌（标签栏不多开，但识图模型会在商品页里加载，可能变卡）</label>
+  <h3>图库比对在哪里跑（默认在当前页，不开新标签）</h3>
+  <label><input type="radio" name="galleryMode" value="iframe" checked> 当前商品页内嵌（默认：标签栏不多开，识别与对比都在当前界面；识图模型会在本页加载，可能略卡）</label>
+  <label><input type="radio" name="galleryMode" value="background"> 后台静默标签（标签栏会多一个，但不弹前台、不拖慢商品页）</label>
   <h3>结果怎么告诉你</h3>
   <label><input type="radio" name="notifyMode" value="both" checked> 页面对比浮层 + Windows 桌面通知（有同款直接弹对比图，没有也明确告知）</label>
   <label><input type="radio" name="notifyMode" value="page"> 仅页面对比浮层</label>
@@ -55,7 +55,7 @@ button{cursor:pointer;border:0;border-radius:6px;background:#2563eb;color:#fff;f
 const $=id=>document.getElementById(id);
 const DEFAULTS={
   autoProcess:true,ttlHours:24,keepGalleryTab:false,
-  galleryMode:'background',notifyMode:'both',autoRetry:2,
+  galleryMode:'iframe',notifyMode:'both',autoRetry:2,
   siteUrl:'https://product-image-match.app.workbuddy.host/?sharecode=MTCP4KDYCY',
   autoSites:'mercadolibre.com,mercadolibre.com.mx,mercadolibre.com.ar,mercadolibre.com.co,mercadolivre.com.br'
 };
@@ -64,8 +64,8 @@ chrome.storage.local.get({...DEFAULTS,customSKUs:[]},cfg=>{
   $('keepGalleryTab').checked=!!cfg.keepGalleryTab;
   $('ttlHours').value=cfg.ttlHours??24;
   $('autoRetry').value=cfg.autoRetry??2;
-  const mode=cfg.galleryMode||'background';
-  const r1=document.querySelector(`input[name=galleryMode][value=${mode}]`); (r1||document.querySelector('input[name=galleryMode][value=background]')).checked=true;
+  const mode=cfg.galleryMode||'iframe';
+  const r1=document.querySelector(`input[name=galleryMode][value=${mode}]`); (r1||document.querySelector('input[name=galleryMode][value=iframe]')).checked=true;
   const nMode=cfg.notifyMode||'both';
   const r2=document.querySelector(`input[name=notifyMode][value=${nMode}]`); (r2||document.querySelector('input[name=notifyMode][value=both]')).checked=true;
   $('autoSites').value=cfg.autoSites||'';
@@ -79,7 +79,7 @@ $('save').onclick=()=>{
     siteUrl:$('site').value.trim(),
     autoProcess:$('autoProcess').checked,
     keepGalleryTab:$('keepGalleryTab').checked,
-    galleryMode:document.querySelector('input[name=galleryMode]:checked')?.value||'background',
+    galleryMode:document.querySelector('input[name=galleryMode]:checked')?.value||'iframe',
     notifyMode:document.querySelector('input[name=notifyMode]:checked')?.value||'both',
     autoRetry:Math.max(0,Number($('autoRetry').value)||0),
     ttlHours:Math.max(1,Number($('ttlHours').value)||24),
