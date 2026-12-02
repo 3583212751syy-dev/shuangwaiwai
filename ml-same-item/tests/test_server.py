@@ -1,0 +1,107 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""本机服务去重逻辑测试（不起端口，直接调函数）"""
+import io
+import os
+import shutil
+import sys
+import tempfile
+
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "server"))
+import same_item_server as srv  # noqa: E402
+
+tmp = tempfile.mkdtemp(prefix="mlx_test_")
+srv.DATA = tmp
+srv.IMGDIR = os.path.join(tmp, "images")
+srv.ITEMS = os.path.join(tmp, "items.jsonl")
+srv.NEG = os.path.join(tmp, "negative.json")
+srv.load()
+
+
+def png(seed, size=320):
+    rng = np.random.RandomState(seed)
+    a = (rng.rand(size, size, 3) * 255).astype("uint8")
+    b = io.BytesIO()
+    Image.fromarray(a).save(b, "PNG")
+    return b.getvalue()
+
+
+IMG_A = png(1)
+IMG_A_DIFF = png(2)          # 完全不同的图
+IMG_A_SHIFT = None           # 同图轻微改动，模拟同款不同角度/压缩
+
+_img = Image.open(io.BytesIO(IMG_A)).resize((300, 300))
+_b = io.BytesIO()
+_img.save(_b, "PNG")
+IMG_A_SHIFT = _b.getvalue()
+
+MAP = {"img://a": IMG_A, "img://b": IMG_A_DIFF, "img://a2": IMG_A_SHIFT}
+srv.fetch_image = lambda url, timeout=20: MAP.get(url)
+
+ok, bad = 0, 0
+
+
+def check(cond, msg):
+    global ok, bad
+    if cond:
+        ok += 1
+    else:
+        bad += 1
+        print("FAIL:", msg)
+
+
+# 1) 新商品：不重复
+r = srv.do_check({"itemId": "MLM100000001", "title": "Remache tuerca acero M6", "repImage": "img://a"})
+check(r["stage1"]["duplicate"] is False and r["stage2"]["duplicate"] is False, "新商品应判为新")
+check(r["stage2"]["hash"] is not None, "应算出主图指纹")
+
+# 2) 收录
+w = srv.do_item({"itemId": "MLM100000001", "title": "Remache tuerca acero M6",
+                 "url": "https://articulo.mercadolibre.com.mx/MLM-100000001-x",
+                 "price": 218, "seller": "X", "shippingKind": "FULL本土",
+                 "repImage": "img://a", "images": [{"url": "img://a"}, {"url": "img://a2"}]})
+check(w["images"] == 2, "同商品不同 URL 的图都该存（资产ID不同）: %s" % w["images"])
+check(os.path.isdir(os.path.join(srv.IMGDIR, "MLM100000001")), "应建立商品图目录")
+
+# 3) 同 SKU 再来 -> 一级去重命中
+r = srv.do_check({"itemId": "MLM100000001", "title": "别的标题", "repImage": "img://b"})
+check(r["stage1"]["duplicate"] is True, "同 SKU 应由 stage1 判重复")
+check(r["stage1"]["matched"]["itemId"] == "MLM100000001", "stage1 应指向原商品")
+
+# 4) 不同 SKU 但主图相同 -> 二级底图命中
+r = srv.do_check({"itemId": "MLM100000002", "title": "Remache tuerca M6 igual", "repImage": "img://a"})
+check(r["stage2"]["duplicate"] is True, "不同 SKU 同一主图应被 stage2 判同款")
+check(r["stage2"]["distance"] <= srv.DUP_THRESHOLD, "距离应在阈值内: %s" % r["stage2"]["distance"])
+
+# 5) 同图轻微改动（尺寸/再压缩）仍应命中
+r = srv.do_check({"itemId": "MLM100000003", "title": "Remache tuerca M6", "repImage": "img://a2"})
+check(r["stage2"]["duplicate"] is True, "同图轻微改动应仍判同款 d=%s" % r["stage2"]["distance"])
+
+# 6) 完全不同的图 -> 不应误判
+r = srv.do_check({"itemId": "MLM100000004", "title": "Faro delantero Ford", "repImage": "img://b"})
+check(r["stage2"]["duplicate"] is False, "不同图不应误判同款 d=%s" % r["stage2"]["distance"])
+
+# 7) 重复收录应被拒
+w2 = srv.do_item({"itemId": "MLM100000001", "title": "x", "repImage": "img://b"})
+check(w2.get("skipped") is True, "重复 SKU 收录应跳过")
+
+# 8) 人工否决后不再命中
+srv.do_item({"itemId": "MLM100000005", "title": "Faro", "repImage": "img://b"})
+h = srv.do_check({"itemId": "MLM100000006", "title": "Faro", "repImage": "img://b"})["stage2"]
+check(h["duplicate"] is True, "否定前应命中")
+os.makedirs(os.path.dirname(srv.NEG), exist_ok=True)
+import json
+with open(srv.NEG, "w", encoding="utf-8") as f:
+    json.dump([{"a": "MLM100000006", "b": "MLM100000005", "hash": h["hash"]}], f)
+h2 = srv.do_check({"itemId": "MLM100000006", "title": "Faro", "repImage": "img://b"})["stage2"]
+check(h2["duplicate"] is False, "人工否决后不应再判同款")
+
+check(len(srv._items) == 2, "收录条数应为 2，实际 %d" % len(srv._items))
+
+shutil.rmtree(tmp, ignore_errors=True)
+print("去重服务测试：%d 通过 / %d 失败" % (ok, bad))
+sys.exit(1 if bad else 0)

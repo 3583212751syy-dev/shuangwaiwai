@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "ML同款识别 · 美客多选品",
+  "version": "1.0.0",
+  "description": "美客多商品页自动识别同款：先按商品ID去重，再用底图比对确认是否同一产品；同页浮层操作，不开新标签，图片按资产ID去重。",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": [
+    "https://*.mercadolibre.com.mx/*",
+    "https://*.mlstatic.com/*",
+    "http://127.0.0.1:8799/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://articulo.mercadolibre.com.mx/*",
+        "https://www.mercadolibre.com.mx/*",
+        "https://mercadolibre.com.mx/*",
+        "https://*.mercadolibre.com.mx/*"
+      ],
+      "js": ["lib.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "ML同款识别"
+  }
+}

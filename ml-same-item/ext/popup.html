@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  body{width:320px;margin:0;font:13px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;color:#1b2330;background:#fff}
+  .hd{padding:10px 12px;background:#f6f8fb;border-bottom:1px solid #e6ebf2;display:flex;align-items:center;gap:6px}
+  .hd b{font-size:13px}.grow{flex:1}
+  .dot{width:8px;height:8px;border-radius:50%}
+  .dot.on{background:#12b76a}.dot.off{background:#f04438}
+  .bd{padding:10px 12px}
+  .stat{display:flex;justify-content:space-between;padding:3px 0;font-size:12px}
+  .stat span:first-child{color:#6b7787}
+  .list{margin-top:8px;border-top:1px dashed #e6ebf2;padding-top:8px;max-height:180px;overflow:auto}
+  .it{padding:4px 0;border-bottom:1px solid #f2f4f7;font-size:11px}
+  .it b{display:block;font-size:11px;font-weight:600;color:#1b2330;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .it i{font-style:normal;color:#6b7787}
+  .btns{display:flex;gap:6px;margin-top:10px}
+  button{flex:1;border:1px solid #d0d7e2;background:#fff;border-radius:8px;padding:6px;font-size:12px;cursor:pointer}
+  button.primary{background:#2e6bff;border-color:#2e6bff;color:#fff}
+  .tip{margin-top:8px;font-size:11px;color:#98a2b3}
+</style>
+</head>
+<body>
+  <div class="hd"><span class="dot off" id="dot"></span><b>ML 同款识别</b><span class="grow"></span><span id="ver" style="font-size:11px;color:#6b7787">v1.0.0</span></div>
+  <div class="bd">
+    <div class="stat"><span>本机服务</span><span id="svc">检测中…</span></div>
+    <div class="stat"><span>已收录 SKU</span><span id="cnt">—</span></div>
+    <div class="stat"><span>底图库</span><span id="lib">—</span></div>
+    <div class="list" id="list"></div>
+    <div class="btns">
+      <button class="primary" id="refresh">刷新</button>
+      <button id="csv">导出 CSV</button>
+    </div>
+    <div class="tip">在美客多商品页停留在同一标签内即可，插件自动识别当前页；重复 SKU 只识别一次。</div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

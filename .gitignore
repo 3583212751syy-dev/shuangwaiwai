@@ -32,3 +32,10 @@ fetch_log*.txt
 probe_err.txt
 run_err.txt
 run_log.txt
+
+# 含紫鸟企业凭据，禁止提交
+mlm_daily/config.yaml
+
+# 同款识别插件运行时数据（商品图/指纹，不入库）
+ml-same-item/data/
+ml-same-item/**/__pycache__/
