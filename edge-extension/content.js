@@ -26,8 +26,14 @@
   // 资产 ID（<数字>-MLx 那一段，如 832005-MLA118781753725）去重。旧正则
   // /D_(?:N?Q_)?NP_(\d+)/ 遇到 NP_2X_974063 会把 "2" 当 ID，既漏去重又误杀。
   function imageKey(u) {
-    const m = String(u).match(/(\d{4,8})-ML[A-Z]/i);
-    return m ? 'ML_' + m[1] : String(u).split(/[?#]/)[0];
+    // 美客多资产 ID 位数跨版本：老站 6 位（832005-MLA…）、新站 10 位（6220607614-MLM…）。
+    // 旧正则 \d{4,8} 会把 10 位 ID 截成末 8 位，导致多个不同角度共用同一个 key、
+    // 或把同一图的尺寸变体误判成不同资产。这里完整取 6~14 位。
+    const m = String(u).match(/(\d{6,14})-ML[A-Z]/i);
+    if (m) return 'ML_' + m[1];
+    // 无 -ML 后缀的兜底：取 D_NQ_NP_ / D_Q_NP_2X_ 后的数字串（同样完整取位）。
+    const n = String(u).match(/D_(?:NQ|Q_NP_2X|Q)_NP_(\d{6,14})/i);
+    return n ? 'ID_' + n[1] : String(u).split(/[?#]/)[0];
   }
   // 页面内嵌 hydration JSON 里 URL 常写成 https:\u002F\u002F... 或 \" 转义，统一还原。
   function unescapeUrl(u) {
