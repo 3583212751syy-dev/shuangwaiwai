@@ -71,6 +71,9 @@
       var w = 0, h = 0;
       if (el && el.naturalWidth) { w = el.naturalWidth; h = el.naturalHeight; }
       if (!w || !h) { w = el ? (el.width || 0) : 0; h = el ? (el.height || 0) : 0; }
+      // 缩略图元素加载的是小图，但 URL 已升为大图 —— 按大图算尺寸，否则会被质量分全部淘汰
+      if (url !== rawUrl && (w < 300 || !w)) { w = 1200; h = 1200; }
+      if (fromJsonLd && (!w || w < 300)) { w = 1000; h = 1000; }
       out.push({
         url: url,
         assetKey: key,
@@ -318,6 +321,27 @@
     });
   }
 
+  // 主图懒加载：首帧没有图时，后续轮询只补图，不重跑整套判定
+  function refreshImages() {
+    try {
+      var imgs = collectImages();
+      if (!imgs.length) return;
+      var cur = state.item.images || [];
+      if (imgs.length <= cur.length) return;
+      state.item.images = imgs;
+      state.item.rep = imgs[0].url;
+      if (!state.rep) state.rep = imgs[0].url;
+      render('');
+      var v = state.verdict || {};
+      if (imgs[0].url && !(v.stage2 && v.stage2.hash)) {
+        api('/api/check', {
+          itemId: state.item.itemId, title: state.item.title, url: state.item.url,
+          repImage: imgs[0].url, pageType: state.item.pageType
+        }).then(function (r) { state.verdict = r; render(''); }).catch(function () { });
+      }
+    } catch (e) { }
+  }
+
   function save() {
     var it = state.item;
     if (!it || state.saved) return;
@@ -379,7 +403,10 @@
       hookHistory._t = setTimeout(run, 700);
     });
     mo.observe(document.documentElement, { childList: true, subtree: true });
-    setInterval(run, 1500);
+    setInterval(function () {
+      run();
+      if (lastKey && state.item && (state.item.images || []).length < 2) refreshImages();
+    }, 1500);
   }
 
   host();
