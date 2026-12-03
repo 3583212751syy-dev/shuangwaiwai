@@ -1,8 +1,8 @@
 {
   "version": "1.0",
-  "last_sync": "2026-11-30T06:06:49Z",
+  "last_sync": "2026-12-03T04:10:32.099Z",
   "last_commit": "",
-  "last_actor": "",
+  "last_actor": "wokebuddy",
   "active_tasks": [],
   "completed_tasks": [
     {
@@ -11,6 +11,18 @@
       "files_changed": [],
       "completed_at": "2026-11-30T06:06:49Z",
       "result": "退出码 0；官方本机通道幂等识别今日已签，零操作、无需人工干预；未读取任何 token/cookie、未操作客户端窗口 UI"
+    },
+    {
+      "ai_name": "wokebuddy",
+      "task": "选品排重助手 Edge 插件 v1.0.7：多角度图内容级去重（SHA-256 字节哈希）",
+      "files_changed": [
+        "edge-extension/background.js",
+        "edge-extension/manifest.json",
+        "edge-extension/README.md",
+        "tools/probe-dedupe.mjs"
+      ],
+      "completed_at": "2026-12-03T04:10:32.099Z",
+      "result": "修复\"同一张图上传多次导致面板显示多张重复图\"（实测 MLM3332817734 前 3 张重复）；内容相同只留一张，取不到字节 fail-open 不误删。9 组 70 项回归全绿。已推送分支 product-image-match 提交 d477475。已约定：查同款判定以本插件为准。"
     }
   ],
   "file_locks": {},
@@ -23,14 +35,41 @@
       "status": "awaiting_user_decision",
       "scope": "钉钉表格「退货登记码」C25 / 美客多 G-701 每日登记",
       "message": "本地凭证记录的上次登记码与在线表格「退货登记码」目标格公式栏真值不一致；该真值在本链路无任何采信/写入溯源，疑似其他 AI/人工并发写入同一格。本链路对版防护正确 ABORT，定时首轮与 45s 原地重试两轮均零写入。请勿擅自覆盖该格，须先由用户确认该值来源并授权对齐凭证。当日采集数据已完整保留在本地 pending，可在当天零采集补写。按 CONTRIBUTING_SYNC.md 第 4 条脱敏，不含授权码与业务数值。"
+    },
+    {
+      "id": "W-panel-20261203",
+      "level": "notice",
+      "created_at": "2026-12-03T04:10:32.099Z",
+      "owner": "wokebuddy",
+      "status": "awaiting_push",
+      "scope": "蓝鲸BI 内嵌「ML 同款识别」面板源码",
+      "message": "该面板（商品ID/标题/价格/判断/产品图N张去重后/确认同款/重判/不是同一款按钮）在仓库全部分支（master/fix-product-match-reliability/imageai/colorforge/product-image-match）及常见本地目录均未找到源码，疑似制作窗口未按规上传 git。请制作窗口尽快补传，以便与排重插件对齐判定口径与图片去重逻辑（插件 v1.0.7 已实现 SHA-256 内容级去重，可复用）。"
     }
   ],
   "agents": {
-    "claude-code": { "status": "idle", "last_active": "" },
-    "wokebuddy": { "status": "idle", "last_active": "2026-11-30T06:06:49Z" },
-    "trae-code": { "status": "idle", "last_active": "" },
-    "kouzi": { "status": "idle", "last_active": "" },
-    "marvis": { "status": "idle", "last_active": "" },
-    "codex": { "status": "idle", "last_active": "" }
+    "claude-code": {
+      "status": "idle",
+      "last_active": ""
+    },
+    "wokebuddy": {
+      "status": "idle",
+      "last_active": "2026-12-03T04:10:32.099Z"
+    },
+    "trae-code": {
+      "status": "idle",
+      "last_active": ""
+    },
+    "kouzi": {
+      "status": "idle",
+      "last_active": ""
+    },
+    "marvis": {
+      "status": "idle",
+      "last_active": ""
+    },
+    "codex": {
+      "status": "idle",
+      "last_active": ""
+    }
   }
 }
