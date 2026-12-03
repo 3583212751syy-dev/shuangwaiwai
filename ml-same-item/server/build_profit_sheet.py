@@ -14,6 +14,14 @@
 - D:/ai-tools/ml-same-item/data/procurement.json   采购侧数据（采购价/尺寸/重量/1688链接等，人工或 1688 采集）
 缺关键数据一律标「待补」，绝不用估算冒充实测；公式列在数据不全时不写，避免 #DIV/0! 误导。
 
+图片（2026-12-03 用户拍板，覆盖同日早先的 DISPIMG 方案）：
+- AH 阿里商家价格截图 / AI 产品图 / AJ 采购详情图 —— 浮动图严格嵌格：
+  等比缩放到「格宽×行高」内、居中锚定本格、绝不溢出到相邻格。
+  原因：DISPIMG 是 WPS 专有函数，腾讯文档在线预览渲染 #NAME?（用户截图实锤）；
+  浮动图(标准 OOXML drawing) WPS/Excel/腾讯文档预览全都显示。
+- 拿不到的图（如 1688 被风控截不了价格图）留空并在 AE 注明待补，绝不伪造。
+- webp 一律转 png/jpg 再嵌（openpyxl 不认 webp）。
+
 用法：
     python server/build_profit_sheet.py                  # 生成到桌面
     python server/build_profit_sheet.py --out D:/x.xlsx  # 指定输出
@@ -104,20 +112,34 @@ def row_px(height_pt):
     return int((height_pt or 15) * 4 / 3)
 
 
+def to_viewable(path, tmpdir):
+    """webp 等 openpyxl 不认的格式转成 png；其余原样返回。"""
+    if path.lower().endswith(".webp"):
+        from PIL import Image
+        out = os.path.join(tmpdir, os.path.splitext(os.path.basename(path))[0] + ".png")
+        if not os.path.exists(out):
+            Image.open(path).convert("RGB").save(out, format="PNG")
+        return out
+    return path
+
+
 def embed_image(ws, path, row, col_letter, row_h_pt):
-    """把图片等比缩放后精确嵌入单元格内并居中（不悬浮溢出）。"""
+    """浮动图严格嵌格：等比缩放到「格宽×行高」内、居中锚定本格，绝不溢出。
+
+    返回 (成功, 实际宽px, 实际高px)。失败（文件损坏等）返回 (False,0,0)，不塞假图。
+    """
     try:
         img = XLImage(path)
     except Exception:
-        return False
+        return False, 0, 0
     w_px = col_px(ws.column_dimensions[col_letter].width or 9.0)
     h_px = row_px(row_h_pt)
-    box_w, box_h = w_px - 6, h_px - 6
+    box_w, box_h = max(10, w_px - 4), max(10, h_px - 4)
     scale = min(box_w / img.width, box_h / img.height)
     img.width = max(1, int(img.width * scale))
     img.height = max(1, int(img.height * scale))
-    off_x = max(0, int((w_px - img.width) / 2))
-    off_y = max(0, int((h_px - img.height) / 2))
+    off_x = max(0, (w_px - img.width) // 2)
+    off_y = max(0, (h_px - img.height) // 2)
     marker = AnchorMarker(
         col=openpyxl.utils.column_index_from_string(col_letter) - 1, colOff=pixels_to_EMU(off_x),
         row=row - 1, rowOff=pixels_to_EMU(off_y),
@@ -127,7 +149,7 @@ def embed_image(ws, path, row, col_letter, row_h_pt):
         ext=XDRPositiveSize2D(pixels_to_EMU(img.width), pixels_to_EMU(img.height)),
     )
     ws.add_image(img)
-    return True
+    return True, img.width, img.height
 
 
 def fill_from_style(cell, src, fill_color=None):
@@ -159,6 +181,8 @@ def build(items, proc, out_path, dry=False):
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Sheet1"
+    # 行高照抄主表 sheetFormatPr defaultRowHeight=24
+    ws.sheet_format.defaultRowHeight = 24
 
     # --- 1-4 行：红线说明 + 汇率/运费常量（公式强依赖这些 $ 引用，必须带上） ---
     for rf in range(1, 5):
@@ -191,6 +215,9 @@ def build(items, proc, out_path, dry=False):
     # --- 数据行 ---
     row = FIRST_ROW
     written = []
+    img_cells = []
+    import tempfile as _tempfile
+    tmpdir = _tempfile.mkdtemp(prefix="mlsame_img_")
     for it in items:
         item_id = it.get("itemId") or ""
         ext = proc.get(item_id) or {}
@@ -199,7 +226,7 @@ def build(items, proc, out_path, dry=False):
         if ext.get("purchase") in (None, ""):
             missing.insert(0, "purchase")
 
-        row_h = 56
+        row_h = 90   # 图片要看得清：90pt≈120px，图严格嵌格内（用户 12-03 拍板浮动图方案）
         ws.row_dimensions[row].height = row_h
 
         iso = it.get("iso") or ""
@@ -211,7 +238,8 @@ def build(items, proc, out_path, dry=False):
         vals = {
             "A": dt,
             "B": ext.get("category_es") or "Construcción",
-            "C": ext.get("ship_mode") or "海运",
+            # C 列表头虽写「海运/空运」，但主表用户实际填法 = 中文类目（建设/工具/汽车配件…）
+            "C": ext.get("category_cn") or "",
             "D": ext.get("group") or "",
             "E": ext.get("dev") or DEFAULT_DEV,
             "F": item_id,
@@ -268,11 +296,16 @@ def build(items, proc, out_path, dry=False):
         for letter in ("S", "T", "U", "V", "Z", "AB", "AD", "AP"):
             ws["%s%d" % (letter, row)].number_format = "0.00"
 
-        # 备注：来源标识开头 + 完整度 + 红线判定 + 利润临界点
+        # 备注：按主表用户填法 = 采购细节在前（运费/贴标/下单备注式信息），判定一句带过。
+        # 来源标识开头是硬规则（【WorkBuddy采集】）。
         notes = [ORIGIN]
+        if ext.get("purchase") is not None:
+            notes.append("1688采购价%.2f元" % ext["purchase"])
         if missing:
             notes.append("待补：" + "、".join(CN_LABEL.get(k, k) for k in missing))
-        else:
+        if ext.get("note"):
+            notes.append(ext["note"])
+        if not missing:
             try:
                 from profit_261117 import compute
                 r = compute({"length": ext["length"], "width": ext["width"],
@@ -288,19 +321,42 @@ def build(items, proc, out_path, dry=False):
             u_max = purchase_ceiling(price, vals["W"],
                                     ext["length"], ext["width"], ext["height"], ext["weight"])
             if u_max is not None:
-                notes.append("采购价临界点≤%.2f元(超则破线)" % u_max)
+                notes.append("采购价临界点≤%.2f元" % u_max)
         if it.get("shippingKind") and it["shippingKind"] != "FULL本土":
             notes.append("配送=%s(非FULL本土，不作为选品依据)" % it["shippingKind"])
-        if ext.get("note"):
-            notes.append(ext["note"])
         ws["AE%d" % row] = "；".join(notes)
 
-        # 产品图：本地已存的原图嵌进 AI 列
-        img_path = first_local_image(it)
-        embedded = embed_image(ws, img_path, row, "AI", row_h) if img_path else False
+        # --- 图片三列：AH 阿里商家价格截图 / AI 产品图 / AJ 采购详情图 ---
+        # 浮动图严格嵌格（等比缩放+居中+不溢出），WPS/Excel/腾讯文档预览全显示。
+        # 拿不到的列留空并在 AE 注明，绝不伪造。
+        cell_img = {
+            "row": row,
+            "AH": ext.get("price_shot"),     # 1688 价格截图（本机蓝鲸抓，抓不到=待补）
+            "AI": first_local_image(it),     # 美客多产品图（插件已下载）
+            "AJ": ext.get("supplier_shot"),  # 1688 采购详情图
+            "item": item_id, "missing": missing,
+        }
+        no_shot, embedded = [], {}
+        for col in ("AH", "AI", "AJ"):
+            p_img = cell_img[col]
+            if p_img and os.path.isfile(p_img):
+                p_img = to_viewable(p_img, tmpdir)
+                ok, w_i, h_i = embed_image(ws, p_img, row, col, row_h)
+                if ok:
+                    embedded[col] = (w_i, h_i)
+                    continue
+            cell_img[col] = None
+            if col in ("AH", "AJ"):
+                no_shot.append({"AH": "1688价格截图", "AJ": "1688采购详情图"}[col])
+            elif col == "AI":
+                no_shot.append("产品图")
+        if no_shot:
+            ws["AE%d" % row] = (ws["AE%d" % row].value or "") + \
+                "；%s待补" % "、".join(no_shot)
+        img_cells.append({"row": row, "item": item_id, "embedded": embedded})
 
         written.append({"row": row, "itemId": item_id, "price": price,
-                        "missing": missing, "image": embedded,
+                        "missing": missing,
                         "shipping": it.get("shippingKind")})
         row += 1
 
@@ -374,8 +430,8 @@ def main(argv=None):
     _, written = build(items, proc, out, dry=args.dry)
     print("商品 %d 条 -> %s" % (len(written), "(dry)" if args.dry else out))
     for w in written:
-        print("  行%d %s 售价%s 图=%s 待补=%s" % (
-            w["row"], w["itemId"], w["price"], "已嵌" if w["image"] else "无",
+        print("  行%d %s 售价%s 待补=%s" % (
+            w["row"], w["itemId"], w["price"],
             "/".join(w["missing"]) or "无"))
     return 0
 

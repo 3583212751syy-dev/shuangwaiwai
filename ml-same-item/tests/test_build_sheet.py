@@ -28,10 +28,13 @@ from build_profit_sheet import build, purchase_ceiling, ORIGIN, STYLE_PATH, _ret
 from profit_261117 import compute
 
 FAIL = []
+NPASS = 0
 
 
 def ck(cond, msg, extra=""):
+    global NPASS
     if cond:
+        NPASS += 1
         print("  PASS %s" % msg)
     else:
         FAIL.append(msg)
@@ -169,9 +172,62 @@ ck(over["可做"] is False, "临界点+2%% 不做", over["原因"])
 print("[10] 图片嵌入（本用例无图时不应有图）")
 ck(len(ws._images) == 0, "无本地图则不插图", len(ws._images))
 
+print("[12] 浮动图严格嵌格（12-03 用户拍板：WPS/Excel/腾讯文档全显示；DISPIMG 在腾讯文档渲染 #NAME? 已废）")
+import zipfile as _zf
+from PIL import Image as _PILImage
+_img = os.path.join(tmp, "prod.png")
+_PILImage.new("RGB", (1200, 675), (200, 30, 30)).save(_img)
+_items2 = [{
+    "itemId": "MLM4444444444", "title": "Con imagen", "price": 200.0,
+    "url": "https://articulo.mercadolibre.com.mx/MLM-4444444444-x",
+    "shippingKind": "FULL本土", "dir": tmp, "images": 1,
+    "iso": "2026-12-03 10:00:00",
+}]
+_proc2 = {"MLM4444444444": dict(PROC["MLM1111111111"],
+                               price_shot=_img, supplier_shot=_img)}
+_out2 = os.path.join(tmp, "t2.xlsx")
+build(_items2, _proc2, _out2)
+_wb3 = openpyxl.load_workbook(_out2)
+_ws3 = _wb3["Sheet1"]
+_imgs = _ws3._images
+ck(len(_imgs) == 3, "3 张图全部嵌入（AH/AI/AJ）", len(_imgs))
+ROW_H_PT, COLS = 90, {"AH": 9.0, "AI": 9.0, "AJ": 13.0}
+from openpyxl.utils.units import EMU_to_pixels as _e2p
+bad = []
+for im in _imgs:
+    frm = im.anchor._from
+    letter = {33: "AH", 34: "AI", 35: "AJ"}.get(frm.col, "?")
+    box_w = COLS.get(letter, 9) * 7 + 5
+    box_h = int(ROW_H_PT * 4 / 3)
+    w = _e2p(im.anchor.ext.cx)
+    h = _e2p(im.anchor.ext.cy)
+    ox = _e2p(im.anchor._from.colOff)
+    oy = _e2p(im.anchor._from.rowOff)
+    if w > box_w or h > box_h or ox + w > box_w + 2 or oy + h > box_h + 2:
+        bad.append("%s w%d h%d off%d,%d box%dx%d" % (letter, w, h, ox, oy, box_w, box_h))
+ck(not bad, "每张图等比缩放+居中+严格在本格内不溢出", bad)
+ck(_ws3["AH7"].value is None and _ws3["AI7"].value is None,
+   "单元格里不再写 DISPIMG 公式（腾讯文档 #NAME? 根源）",
+   (_ws3["AI7"].value, _ws3["AH7"].value))
+_z = _zf.ZipFile(_out2)
+ck(not [n for n in _z.namelist() if "cellimage" in n], "无 cellimages 部件（DISPIMG 方案已废）")
+
+print("[13] 缺截图时对应列无图 + AE 注明待补")
+_proc3 = {"MLM4444444444": dict(PROC["MLM1111111111"])}
+_out3 = os.path.join(tmp, "t3.xlsx")
+build(_items2, _proc3, _out3)
+_wb4 = openpyxl.load_workbook(_out3)
+_ws4 = _wb4["Sheet1"]
+ck(len(_ws4._images) == 1, "只有 AI 产品图 1 张", len(_ws4._images))
+ck("待补" in (_ws4["AE7"].value or "") and "1688价格截图" in (_ws4["AE7"].value or ""),
+   "AE 注明 AH/AJ 待补", _ws4["AE7"].value)
+
+print("[14] C 列按主表用户填法 = 中文类目")
+ck(ws["C7"].value == "五金工具", "C7=五金工具(用户填法)", ws["C7"].value)
+
 print("[11] 边界：0 条数据不崩")
 wb2, w2 = build([], {}, os.path.join(tmp, "empty.xlsx"))
 ck(len(w2) == 0 and wb2["Sheet1"].max_column == 46, "空数据仍保留完整表头")
 
-print("\n结果：%s" % ("全部通过 (%d 项)" % (len(ST["header"]) * 5 + 30) if not FAIL else "%d 项失败" % len(FAIL)))
+print("\n结果：%s" % ("全部通过 (%d 项)" % NPASS if not FAIL else "%d 项失败" % len(FAIL)))
 sys.exit(1 if FAIL else 0)
