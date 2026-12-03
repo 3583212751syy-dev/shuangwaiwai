@@ -41,17 +41,24 @@ def ck(cond, msg, extra=""):
 ST = json.load(open(STYLE_PATH, encoding="utf-8"))
 
 ITEMS = [
-    {  # 数据齐全
+    {  # 数据齐全（第7行）
         "itemId": "MLM1111111111", "title": "Kit 175 piezas", "price": 769.08,
         "url": "https://articulo.mercadolibre.com.mx/MLM-1111111111-x",
         "seller": "Ajazz Shop", "shippingKind": "FULL本土",
         "repImage": "", "images": 1, "dir": "", "hashes": ["a"],
         "iso": "2026-12-03 09:00:00",
     },
-    {  # 数据缺失
-        "itemId": "MLM2222222222", "title": "Remache M6", "price": 218.0,
+    {  # 数据齐全（第8行）：专门验证公式行号替换，7 不能误留、常量 7 不能误改
+        "itemId": "MLM3333333333", "title": "Remache M6", "price": 218.0,
+        "url": "https://articulo.mercadolibre.com.mx/MLM-3333333333-z",
+        "seller": "T", "shippingKind": "FULL本土",
+        "repImage": "", "images": 0, "dir": "", "hashes": [],
+        "iso": "2026-12-03 09:05:00",
+    },
+    {  # 数据缺失（第9行）
+        "itemId": "MLM2222222222", "title": "Remache M8", "price": 318.0,
         "url": "https://articulo.mercadolibre.com.mx/MLM-2222222222-y",
-        "seller": "T", "shippingKind": "跨境(国际)",
+        "seller": "T2", "shippingKind": "跨境(国际)",
         "repImage": "", "images": 0, "dir": "", "hashes": [],
         "iso": "2026-12-03 09:10:00",
     },
@@ -63,7 +70,14 @@ PROC = {
         "supplier_url": "https://detail.1688.com/offer/1234567890.html",
         "purchase": 46.0, "length": 26, "width": 12, "height": 6, "weight": 1.2,
         "pieces": 1, "pack_note": "彩盒",
-    }
+    },
+    "MLM3333333333": {
+        "cn_name": "拉铆螺母M6(100只)", "category_es": "Herramientas",
+        "category_cn": "五金工具", "material": "碳钢", "usage": "拉铆螺母",
+        "supplier_url": "https://detail.1688.com/offer/999.html",
+        "purchase": 8.5, "length": 14, "width": 10, "height": 3.3, "weight": 0.41,
+        "pieces": 1,
+    },
 }
 
 print("[1] 生成")
@@ -74,7 +88,7 @@ ws = wb["Sheet1"]
 
 print("[2] 结构")
 ck(ws.max_column == 46, "列数=46", ws.max_column)
-ck(len(written) == 2, "写入2条", len(written))
+ck(len(written) == 3, "写入3条", len(written))
 
 print("[3] 表头文字/样式与模板一致")
 bad_h = []
@@ -105,7 +119,7 @@ bad_w = [k for k, v in ST["widths"].items()
          if abs((ws.column_dimensions[k].width or 0) - v) > 0.01]
 ck(not bad_w, "列宽全一致", bad_w)
 
-print("[6] 公式列逐字对齐模板")
+print("[6] 公式列逐字对齐模板（行7）")
 for letter, f in ST["formulas"].items():
     got = ws["%s7" % letter].value
     if got is None:
@@ -114,20 +128,30 @@ for letter, f in ST["formulas"].items():
 ck(ws["Q7"].value == "=N7*O7*P7", "Q7 体积公式")
 ck("$S$5" in (ws["S7"].value or ""), "S7 保留绝对引用 $S$5")
 
-print("[7] 数据不全的行不写公式 + 标待补")
-for L in ST["formulas"]:
-    if ws["%s8" % L].value is not None:
-        FAIL.append("%s8 不应写公式" % L)
-        print("  FAIL %s8 不应写公式: %r" % (L, ws["%s8" % L].value))
-ck(all(ws["%s8" % L].value is None for L in ST["formulas"]), "行8 公式列全空")
-ck(ws["AE8"].value.startswith(ORIGIN), "行8 备注来源标识开头", ws["AE8"].value)
-ck("待补" in (ws["AE8"].value or ""), "行8 标待补", ws["AE8"].value)
-ck("跨境" in (ws["AE8"].value or ""), "行8 标注非FULL", ws["AE8"].value)
+print("[6b] 第8行：行号全部替换、常量一个都不能动")
+bad8 = []
+for letter, f in ST["formulas"].items():
+    got = ws["%s8" % letter].value
+    want = _retarget(f, 8)
+    if got != want:
+        bad8.append(letter)
+ck(not bad8, "12 个公式行号全部正确替换", bad8)
+ck("R8>=7,146.5" in (ws["X8"].value or ""), "X8 阶梯常量 >=7 未被误改", ws["X8"].value)
+ck("R8>=68,\"超重\"" in (ws["X8"].value or ""), "X8 超重阈值 68 未被误改")
+ck("V8<299,35" in (ws["X8"].value or ""), "X8 补费阈值 299/35 未被误改")
+ck("$S$5" in (ws["S8"].value or "") and "$T$5" in (ws["T8"].value or ""), "S8/T8 绝对引用保留")
+
+print("[7] 数据不全的行不写公式 + 标待补（第9行）")
+ck(all(ws["%s9" % L].value is None for L in ST["formulas"]), "行9 公式列全空",
+   [L for L in ST["formulas"] if ws["%s9" % L].value is not None])
+ck(ws["AE9"].value.startswith(ORIGIN), "行9 备注来源标识开头", ws["AE9"].value)
+ck("待补" in (ws["AE9"].value or ""), "行9 标待补", ws["AE9"].value)
+ck("跨境" in (ws["AE9"].value or ""), "行9 标注非FULL", ws["AE9"].value)
 
 print("[8] 数据齐全行")
 ck(ws["AE7"].value.startswith(ORIGIN), "行7 备注来源标识开头", ws["AE7"].value)
 ck("临界点" in (ws["AE7"].value or ""), "行7 给采购价临界点", ws["AE7"].value)
-ck(ws["AT7"].value == "是" and ws["AT8"].value == "否", "AT 进FULL店铺判定")
+ck(ws["AT7"].value == "是" and ws["AT9"].value == "否", "AT 进FULL店铺判定")
 ck(ws["K7"].hyperlink is not None and ws["K7"].hyperlink.target == ITEMS[0]["url"], "K7 超链接目标重绑")
 ck(ws["L7"].hyperlink is not None and "1688" in ws["L7"].hyperlink.target, "L7 1688链接超链接")
 ck(ws["A7"].number_format == "yyyy-mm-dd", "A7 日期格式", ws["A7"].number_format)
