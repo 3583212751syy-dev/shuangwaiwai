@@ -90,6 +90,12 @@ function makeChrome(opts = {}) {
 
 function loadBackground(chrome) {
   const ctx = { chrome, console, URL, Date, Math, JSON, setTimeout, clearTimeout, Set, Map, Promise };
+  // v2.0.0：真实 SW 有 importScripts；沙盒在同一上下文执行被导入脚本（UMD 挂全局）
+  ctx.importScripts = (...files) => {
+    for (const f of files) vm.runInContext(fs.readFileSync(path.join(ROOT, 'edge-extension', f), 'utf8'), ctx, { filename: f });
+  };
+  chrome.runtime.getURL = chrome.runtime.getURL || (p => 'chrome-extension://mock/' + p);
+  ctx.fetch = async u => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, 'edge-extension', String(u).split('/').pop()), 'utf8')) });
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
   return ctx;
@@ -109,22 +115,28 @@ function loadBackground(chrome) {
   });
 }
 
-// ---- ② notifyUser 三态都通知 + 审计 ----
+// ---- ② notifyUser 集合级结论四态都通知 + 审计 ----
 async function testNotify() {
   const { chrome, _state } = makeChrome();
   const ctx = loadBackground(chrome);
   const productUrl = 'https://www.mercadolibre.com.mx/item/MLM123';
-  await ctx.notifyUser(productUrl, { state: 'done', matches: [{ index: 0, query: 'q', src: 's' }], scan: { name: '测试商品' } });
+  await ctx.notifyUser(productUrl, { state: 'done', matches: [{ index: 0, query: 'q', src: 's' }], scan: { name: '测试商品', imageCounts: { angles: 5, reviews: 1 } } });
   await ctx.notifyUser(productUrl, { state: 'done', matches: [], scan: { name: '测试商品' } });
   await ctx.notifyUser(productUrl, { state: 'done', matches: [], error: '模型加载失败', scan: { name: '测试商品' } });
-  ok('② 有同款/无同款/失败三态都发桌面通知 + 页面浮层消息 + 审计', () => {
-    assert.equal(_state.notices.length, 3, '桌面通知数量不对');
-    assert.match(_state.notices[0].title, /发现 1 组同款/);
-    assert.match(_state.notices[1].title, /未找到同款/);
-    assert.match(_state.notices[2].title, /未找到同款/);
-    assert.match(_state.notices[2].message, /模型加载失败/);
-    assert.equal(_state.tabMsgs.filter(m => m.type === 'WB_SHOW_VERDICT').length, 3, '页面浮层消息数不对');
-    assert.equal(_state.storage.local.wbNoticeLog.length, 3, '审计日志数不对');
+  // v2.0.0：SKU 命中自有库 → 最高优先级结论，覆盖图片结果
+  await ctx.notifyUser(productUrl, { state: 'done', matches: [{ index: 0, query: 'q', src: 's' }], skuVerdict: { duplicate: true, hits: [{ sku: 'MLM12345678' }], candidates: [] }, scan: { name: '测试商品' } });
+  ok('② 有同款/无同款/失败/SKU命中 四种集合级结论都发桌面通知 + 页面浮层消息 + 审计', () => {
+    assert.equal(_state.notices.length, 4, '桌面通知数量不对');
+    assert.match(_state.notices[0].title, /疑似同款 · 底图库命中 1 组/);
+    assert.match(_state.notices[1].title, /未发现重复/);
+    assert.match(_state.notices[2].title, /比对未完成/);
+    assert.match(_state.notices[2].title, /模型加载失败/, '失败原因必须在集合级结论里如实告知');
+    assert.match(_state.notices[3].title, /重复商品 · SKU 命中自有库（MLM12345678）/, 'SKU 命中必须是最高优先级结论');
+    assert.equal(_state.tabMsgs.filter(m => m.type === 'WB_SHOW_VERDICT').length, 4, '页面浮层消息数不对');
+    const vm = _state.tabMsgs.filter(m => m.type === 'WB_SHOW_VERDICT');
+    assert.ok(vm.every(m => m.setVerdict?.summary), '浮层消息必须带集合级结论 setVerdict');
+    assert.ok(vm[3].skuVerdict?.duplicate, '浮层消息必须带 skuVerdict');
+    assert.equal(_state.storage.local.wbNoticeLog.length, 4, '审计日志数不对');
     assert.ok(_state.storage.local.wbNoticeLog.every(x => x.noticeSent === true));
   });
 }

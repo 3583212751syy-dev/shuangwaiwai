@@ -10,6 +10,8 @@
  *  - 结果按 productUrl 存 chrome.storage.local，popup 打开即渲染，关闭再打开不重算。
  */
 
+importScripts('lib/sku.js');   // SKU 判重库（UMD，self.SKUMatch）——总版本里 SKU 对比并入后台自动流程
+
 const DEFAULTS = {
   autoProcess: true,
   ttlHours: 24,
@@ -82,6 +84,33 @@ async function dedupeByContent(images, reviewImages) {
   });
   return { imgs: outImgs, reviews: outRevs };
 }
+/* SKU 判重并入后台流程（v2.0.0 总版本）：以前 SKU 只在 popup 打开时本地算，
+ * 自动流程（浮层/通知）完全没做 SKU 对比——用户看到的就是"新插件不比 SKU"。
+ * 现在扫描完成即算 skuVerdict 并落盘，浮层、通知、popup 三处共用同一份结论。 */
+const SKU_VALID = s => /^MLM\d{7,14}$/i.test(s) || /^[A-Z]{2,5}-[A-Z0-9-]{2,}$/i.test(s) || /^[A-Z0-9]{8,20}$/i.test(s);
+let skuIndexPromise = null;
+function skuIndex() {
+  if (!skuIndexPromise) {
+    skuIndexPromise = (async () => {
+      let built = null;
+      try { built = await fetch(chrome.runtime.getURL('sku-set.json')).then(r => r.json()); } catch { /* 内置库缺失则只用手动集合 */ }
+      const { customSKUs = [] } = await chrome.storage.local.get({ customSKUs: [] });
+      const items = (built?.items || []).filter(x => SKU_VALID(x.sku));
+      for (const s of (customSKUs || []).filter(SKU_VALID)) items.push({ sku: s, type: 'custom', sources: [{ sheet: '手动添加' }] });
+      return SKUMatch.buildIndex({ items });
+    })().catch(() => null);
+  }
+  return skuIndexPromise;
+}
+async function skuVerdictFor(candidates) {
+  try {
+    const idx = await skuIndex();
+    if (!idx) return null;
+    const r = SKUMatch.verdict(candidates || [], idx);
+    return { duplicate: r.duplicate, verdict: r.verdict, hits: r.hits, candidates: r.candidates };
+  } catch { return null; }
+}
+
 function galleryUrlFor(d, siteUrl, productUrl) {
   const imgs = queryImages(d);
   if (!imgs.length) return null;
@@ -104,6 +133,34 @@ function broadcast(productUrl, result) {
   } catch { /* 没有接收方时忽略 */ }
 }
 
+/* 集合级判定（v2.0.0）：不是一张一张零散比，而是把「页面识别到的整组图 + SKU」
+ * 作为一个商品整体，给出一条总结论——
+ *   ① SKU 命中自有库 → 重复商品（最高优先级，排重以本插件为准）；
+ *   ② 底图库命中 ≥1 组 → 疑似同款；
+ *   ③ 比对未完成 → 如实告知；
+ *   ④ 全部无命中 → 未发现重复。
+ * 浮层、桌面通知、popup 三处共用这一条结论。 */
+function buildSetVerdict(result) {
+  const sku = result.skuVerdict || result.scan?.skuVerdict || null;
+  const n = (result.matches || []).length;
+  if (sku?.duplicate) {
+    return { level: 'dup', summary: `重复商品 · SKU 命中自有库（${sku.hits.map(h => h.sku).join('、')}）` };
+  }
+  if (n > 0) {
+    // 只有页面真的识别到了 SKU 且未命中时才注明；页面压根没识别到编号时不硬说"未命中"
+    const skuSeen = sku && ((sku.hits?.length || 0) + (sku.candidates?.length || 0) > 0);
+    return { level: 'dup', summary: `疑似同款 · 底图库命中 ${n} 组${skuSeen ? '（SKU 未命中）' : ''}` };
+  }
+  if (result.error) {
+    return { level: 'warn', summary: '比对未完成 · ' + (result.error || '图库未返回结论') };
+  }
+  const skuSeen = (sku?.candidates || []).length > 0;
+  return {
+    level: 'ok',
+    summary: '未发现重复 · ' + (skuSeen ? 'SKU 识别到但不在自有库，' : '') + '底图库无同款/相似'
+  };
+}
+
 /* 结果出来就主动告诉用户——不管有没有同款。
  * 双通道：① 给商品页 content script 发 WB_SHOW_VERDICT，就地弹浮层；
  *        ② Windows 桌面通知（notifyMode=both/desktop 时）。
@@ -112,11 +169,12 @@ async function notifyUser(productUrl, result) {
   const c = await cfg();
   const mode = c.notifyMode || 'both';
   if (mode === 'off') return;
-  const n = result.matches?.length || 0;
-  const title = n > 0 ? `发现 ${n} 组同款/相似` : '图库比对完成 · 未找到同款';
+  const v = buildSetVerdict(result);
+  const title = v.summary;
   let msg = (result.scan?.name || '').slice(0, 60) || productUrl.slice(0, 60);
-  if (result.error) msg = '比对未完成：' + result.error;
-  // ① 页面浮层（就地展示对比内容，由 content.js 渲染）
+  const cnt = result.scan?.imageCounts;
+  if (cnt) msg += ` · 识别到 ${cnt.angles ?? 0} 张角度图 + ${cnt.reviews ?? 0} 张评论图`;
+  // ① 页面浮层（就地展示集合级结论 + 命中配对，由 content.js 渲染）
   if (mode === 'both' || mode === 'page') {
     try {
       const tabs = await productTabs(productUrl);
@@ -124,7 +182,9 @@ async function notifyUser(productUrl, result) {
         chrome.tabs.sendMessage(t.id, {
           type: 'WB_SHOW_VERDICT',
           title, message: msg,
-          matches: n > 0 ? result.matches : [],
+          setVerdict: v,
+          matches: (result.matches || []).length > 0 ? result.matches : [],
+          skuVerdict: result.skuVerdict || null,
           state: result.state, error: result.error || ''
         }).catch(() => {});
       }
@@ -146,7 +206,7 @@ async function notifyUser(productUrl, result) {
   }
   try {
     const log = (await chrome.storage.local.get('wbNoticeLog')).wbNoticeLog || [];
-    log.push({ at: now(), title, message: msg, state: result.state, noticeSent, matches: n });
+    log.push({ at: now(), title, message: msg, state: result.state, noticeSent, matches: (result.matches || []).length });
     await chrome.storage.local.set({ wbNoticeLog: log.slice(-50) });
   } catch { /* 审计失败不影响主流程 */ }
 }
@@ -255,10 +315,14 @@ async function ensureResult(tabId, productUrl, force) {
       data.contentDeduped = true;
     }
   } catch { /* 去重失败不影响主流程，按原样送检 */ }
+  // SKU 判重并入自动流程：扫描完立即出结论，与图片比对并行推进、统一落盘
+  const skuVerdict = await skuVerdictFor(data.skuCandidates);
+  if (skuVerdict) data.skuVerdict = skuVerdict;
   const g = galleryUrlFor(data, c.siteUrl, productUrl);
-  await writeResult(productUrl, {
+  const staged = await writeResult(productUrl, {
     state: g ? 'matching' : 'done',
     scan: data,
+    skuVerdict,                        // 顶层同时存一份，浮层/通知/popup 直接读，不用进 scan 翻
     sig: g ? g.sig : sigOf(data),
     queryImages: g ? g.imgs : [],
     matches: [],                       // 重跑时先清空，观察器回传后一次性固定
@@ -266,6 +330,9 @@ async function ensureResult(tabId, productUrl, force) {
     error: '',
     runCount: (prev?.runCount || 0) + 1
   });
+  // SKU 命中 = 最高优先级结论（排重以本插件为准）：不等图片比对（模型加载约 45 秒），
+  // 扫描完立即先告知一次；图片比对完成后 finishGallery 会再给一次集合级总结论。
+  if (skuVerdict?.duplicate) await notifyUser(productUrl, staged);
   if (!g) {
     const r = await writeResult(productUrl, { state: 'done', error: '未扫描到可比对图片', retryCount: 0 });
     await notifyUser(productUrl, r);   // 无可比对图也要告诉用户，不静默

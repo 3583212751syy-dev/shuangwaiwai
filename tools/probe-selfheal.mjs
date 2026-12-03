@@ -116,6 +116,12 @@ const settle = () => new Promise(r => setTimeout(r, 40));
     scripting: { executeScript: async o => { injected.push(o.files?.[0] || 'func'); return [{ result: {} }]; } }
   };
   const ctx = { chrome: chromeMock, URL, Date, console, setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, String, Number, Object, Array, Set, Map, Error, RegExp };
+  // v2.0.0：真实 SW 有 importScripts；沙盒在同一上下文执行被导入脚本（UMD 挂全局）
+  ctx.importScripts = (...files) => {
+    for (const f of files) vm.runInContext(fs.readFileSync(path.join(ROOT, 'edge-extension', f), 'utf8'), ctx, { filename: f });
+  };
+  chromeMock.runtime.getURL = p => 'file:///' + p;
+  ctx.fetch = async u => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, 'edge-extension', String(u).split('/').pop()), 'utf8')) });
   vm.createContext(ctx);
   vm.runInContext(BG, ctx, { filename: 'background.js' });   // 启动即执行 finishPendingUpgrade()
   await settle();

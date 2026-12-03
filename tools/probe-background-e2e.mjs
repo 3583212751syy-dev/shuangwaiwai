@@ -27,9 +27,9 @@ const IMG = id => `http://127.0.0.1:${HTTP_PORT}/img/D_NQ_NP_${id}-MLM1109083964
 const angles = ['974063', '825457', '643576', '840083', '868518'];
 const pageHtml = `<!doctype html><html lang="zh"><head><meta charset="utf-8">
 <title>Interruptor Inalámbrico 433mhz Test</title>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Interruptor Inalámbrico 433mhz + Receptor 12vcc","sku":"MLM4405140516","offers":{"price":"179.00"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Interruptor Inalámbrico 433mhz + Receptor 12vcc","sku":"MLM0000000001","offers":{"price":"179.00"}}</script>
 </head><body><h1>Interruptor Inalámbrico 433mhz + Receptor 12vcc</h1>
-<p>商品ID: MLM4405140516</p><ul><li>Frecuencia 433mhz</li><li>Voltaje 12vcc</li></ul>
+<p>商品ID: MLM0000000001</p><ul><li>Frecuencia 433mhz</li><li>Voltaje 12vcc</li></ul>
 <div class="ui-pdp-gallery-container">
 ${angles.map(a => `  <img src="${IMG(a)}" alt="角度 ${a}">`).join('\n')}
   <div class="ui-pdp-gallery__clip"><img src="${IMG('701645')}" alt="视频缩略图"></div>

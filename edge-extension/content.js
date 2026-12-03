@@ -286,7 +286,8 @@
     const p = document.getElementById(PANEL_ID);
     if (p) p.remove();
   }
-  // 结果浮层：有同款/相似直接列出「网页图 ↔ 图库图」；无同款也弹一条明确结论。
+  // 结果浮层（v2.0.0 总版本）：顶部是「集合级总结论」一条判定（SKU + 整组图片合并裁定，
+  // 不是一张一张零散对比），下方才列出命中的具体配对；无同款也弹一条明确结论。
   // 不抢焦点、不遮挡整页、可随时关闭，用户不点也不影响后台处理。
   function showVerdict(msg) {
     removePanel();
@@ -299,23 +300,36 @@
       `background:${bg};color:${fg};border:1px solid ${border};border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.28);` +
       `z-index:2147483600;font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;`;
     const safe = s => clean(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const hasMatches = (msg.matches || []).length > 0;
+    const matches = msg.matches || [];
+    const v = msg.setVerdict || { level: matches.length ? 'dup' : (msg.error ? 'warn' : 'ok'), summary: msg.title || '' };
+    // 集合级结论配色：重复=红 / 无重复=绿 / 未完成=黄
+    const badge = v.level === 'dup' ? ['#b91c1c', '#fee2e2'] : v.level === 'ok' ? ['#166534', '#dcfce7'] : ['#92400e', '#fef3c7'];
+    // SKU 行：命中自有库 → 判重复依据；识别到候选但未命中 → 说明来源；没识别到 → 如实说明
+    const sku = msg.skuVerdict;
+    const skuLine = sku?.duplicate
+      ? `SKU 命中自有库：${sku.hits.map(h => safe(h.sku)).join('、')} — 判定重复`
+      : (sku?.candidates || []).length
+        ? `SKU 已识别：${sku.candidates.map(c => safe(c.sku)).join('、')}（不在自有库）`
+        : 'SKU：页面未识别到可用编号（以图片比对为准）';
     const head = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid ${border}">` +
-      `<div><b style="font-size:15px">${hasMatches ? '发现同款/相似' : '图库比对结果'}</b>` +
-      `<div style="font-size:12px;opacity:.75;margin-top:2px">${safe(msg.title || '')}</div></div>` +
+      `<div><div style="display:inline-block;padding:4px 10px;border-radius:8px;background:${badge[1]};color:${badge[0]};font-weight:600;font-size:14px">${safe(v.summary)}</div>` +
+      `<div style="font-size:12px;opacity:.75;margin-top:6px">${safe(msg.message || '')}</div>` +
+      `<div style="font-size:12px;opacity:.75;margin-top:2px">${skuLine}</div></div>` +
       `<button id="__wbClose" title="关闭" style="border:0;background:transparent;color:${fg};font-size:20px;line-height:1;cursor:pointer">×</button></div>`;
     let body = '';
-    if (hasMatches) {
+    if (matches.length > 0) {
       body = '<div style="padding:10px 16px 16px">' +
-        msg.matches.map(x => `<div style="display:flex;gap:10px;margin:10px 0;padding:10px;border:1px solid ${border};border-radius:10px">` +
+        '<div style="font-size:12px;opacity:.7;margin:4px 0 8px">命中配对（网页图 ↔ 图库图）：</div>' +
+        matches.map(x => `<div style="display:flex;gap:10px;margin:10px 0;padding:10px;border:1px solid ${border};border-radius:10px">` +
           `<div style="flex:1;min-width:0"><div style="font-size:12px;opacity:.75">${safe(x.kind || '网页图')}</div>` +
           (x.query ? `<img src="${safe(x.query)}" style="width:100%;height:120px;object-fit:contain;background:#fafbf9;border-radius:6px" referrerpolicy="no-referrer">` : '') + '</div>' +
           `<div style="flex:1;min-width:0"><div style="font-size:12px;opacity:.75">图库 · ${safe(x.title || '候选')}</div>` +
           (x.src ? `<img src="${safe(x.src)}" style="width:100%;height:120px;object-fit:contain;background:#fafbf9;border-radius:6px" referrerpolicy="no-referrer">` : '') + '</div>' +
           `</div>`).join('') + '</div>';
+    } else if (v.level !== 'ok') {
+      body = `<div style="padding:18px 16px;opacity:.9">${safe(msg.error ? '比对未完成：' + msg.error : '后台正在重试，完成后会再次通知。')}</div>`;
     } else {
-      const why = msg.error ? '比对未完成：' + msg.error : '系统与底图库逐张比对后，没有找到可靠的同款或相似款。';
-      body = `<div style="padding:18px 16px;opacity:.9">${safe(why)}</div>`;
+      body = `<div style="padding:18px 16px;opacity:.9">已把识别到的整组图片与底图库集合比对，没有找到可靠的同款或相似款。</div>`;
     }
     panel.innerHTML = head + body;
     document.body.appendChild(panel);

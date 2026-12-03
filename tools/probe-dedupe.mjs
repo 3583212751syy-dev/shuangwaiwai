@@ -63,6 +63,11 @@ function makeChrome() {
 
 function loadBackground(chrome) {
   const ctx = { chrome, console, URL, Date, Math, JSON, setTimeout, clearTimeout, Set, Map, Promise, fetch, crypto, Uint8Array };
+  // v2.0.0：真实 SW 有 importScripts；沙盒在同一上下文执行被导入脚本（UMD 挂全局）
+  ctx.importScripts = (...files) => {
+    for (const f of files) vm.runInContext(fs.readFileSync(path.join(ROOT, 'edge-extension', f), 'utf8'), ctx, { filename: f });
+  };
+  chrome.runtime.getURL = chrome.runtime.getURL || (p => 'chrome-extension://mock/' + p);
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
   return ctx;

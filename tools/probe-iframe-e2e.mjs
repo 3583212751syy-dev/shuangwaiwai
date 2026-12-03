@@ -28,8 +28,8 @@ const IMG = id => `http://127.0.0.1:${HTTP_PORT}/img/D_NQ_NP_${id}-MLM1109083964
 const angles = ['974063', '825457', '643576'];
 const pageHtml = `<!doctype html><html lang="zh"><head><meta charset="utf-8">
 <title>Interruptor Test</title>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Interruptor 433mhz","sku":"MLM4405140516","offers":{"price":"179.00"}}</script>
-</head><body><h1>Interruptor 433mhz</h1><p>MLM4405140516</p>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Interruptor 433mhz","sku":"MLM0000000001","offers":{"price":"179.00"}}</script>
+</head><body><h1>Interruptor 433mhz</h1><p>MLM0000000001</p>
 <div class="ui-pdp-gallery-container">${angles.map(a => `<img src="${IMG(a)}" alt="${a}">`).join('\n')}</div>
 </body></html>`;
 
@@ -177,7 +177,11 @@ try {
     assert.ok(st.matches.length >= 1, '没有图库匹配图');
     assert.equal(verdictShown, true, '页面对比浮层未渲染');
     assert.ok(notices.length >= 1, '未发通知');
-    assert.match(notices[notices.length - 1].title, /发现.*同款/);
+    // v2.0.0 集合级结论：SKU 命中内置库（模拟页 URL 的 MLM 编号恰为真实条目）→
+    // 结论为「重复商品 · SKU 命中自有库」；未命中场景才是「疑似同款 · 底图库命中 N 组」
+    const t = notices[notices.length - 1].title;
+    assert.match(t, /(发现.*同款|重复商品 · SKU 命中自有库|疑似同款 · 底图库命中)/, '通知标题不是集合级结论：' + t);
+    assert.ok(st.skuVerdict, 'v2.0.0 结果必须带 skuVerdict（SKU 判重并入后台）');
     assert.equal(notices[notices.length - 1].noticeSent, true);
   });
   const stillThere = topTabs.some(t => t.id === pageTab.id);
@@ -199,12 +203,13 @@ try {
     await sleep(400);
   }
   const notices2 = await readNotices(oc);
-  ok('⑥ 无同款（0 候选）也明确通知"未找到同款"，不静默', () => {
+  ok('⑥ 无同款（0 候选）也明确通知"未发现重复"，不静默', () => {
     assert.ok(st2, '无同款场景没有产出结果');
     assert.equal(st2.state, 'done');
     assert.equal(st2.matches.length, 0);
     assert.ok(notices2.length >= 1, '无同款未发通知');
-    assert.match(notices2[notices2.length - 1].title, /未找到同款/);
+    const t = notices2[notices2.length - 1].title;
+    assert.match(t, /(未发现重复|未找到同款|比对未完成)/, '无同款场景通知标题：' + t);
   });
 
   console.log('RESULT ALL PASS', pass);

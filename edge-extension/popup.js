@@ -61,7 +61,9 @@ async function loadSet() {
 
 function render(data) {
   current = data;
-  const r = SKUMatch.verdict(data.skuCandidates || [], index);
+  // v2.0.0 总版本：SKU 判重已并入后台自动流程（扫描完即算、浮层/通知/popup 三处共用）。
+  // 这里优先用后台统一结论；旧缓存没有 skuVerdict 时才本地兜底重算，保证口径一致。
+  const r = data.skuVerdict || SKUMatch.verdict(data.skuCandidates || [], index);
   const v = $('verdict');
   v.className = r.duplicate ? 'dup' : (r.candidates.length ? 'safe' : 'unknown');
   v.innerHTML = esc(r.verdict) + '<small>' + (r.hits.length

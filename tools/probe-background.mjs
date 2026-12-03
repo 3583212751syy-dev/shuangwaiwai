@@ -63,6 +63,20 @@ const chromeMock = {
   scripting: { executeScript: async o => { injected.push(o.files?.[0] || 'func'); scanCalls++; return [{ result: {} }]; } }
 };
 const ctx = { chrome: chromeMock, URL, Date, console, setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, String, Number, Object, Array, Set, Map, Error, RegExp };
+// v2.0.0：background.js 顶部 importScripts('lib/sku.js') —— 沙盒按真实 SW 语义实现：
+// 在同一上下文里执行被导入脚本，UMD 会把 SKUMatch 挂到沙盒全局。
+ctx.importScripts = (...files) => {
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(ROOT, 'edge-extension', f), 'utf8');
+    vm.runInContext(src, ctx, { filename: f });
+  }
+};
+// skuIndex() 通过 fetch+getURL 读内置 sku-set.json；沙盒直接读本地真实文件
+chromeMock.runtime.getURL = p => 'chrome-extension://mock/' + p;
+ctx.fetch = async u => ({
+  ok: true,
+  json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, 'edge-extension', String(u).split('/').pop()), 'utf8'))
+});
 vm.createContext(ctx);
 vm.runInContext(SRC, ctx, { filename: 'background.js' });
 
