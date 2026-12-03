@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "last_sync": "2026-12-03T07:20:00.000Z",
+  "last_sync": "2026-12-03T09:05:00.000Z",
   "last_commit": "8340308",
   "last_actor": "wokebuddy",
   "active_tasks": [],
@@ -69,6 +69,18 @@
       ],
       "completed_at": "2026-12-03T07:20:00.000Z",
       "result": "从本机 D:/ai-tools/ml-same-item/ext 取到另一窗口未上传的 ML 同款识别源码（lib.js 已入库为 edge-extension/lib-same.js）。本机 8799 服务两级去重（SKU 已收录 + 主图 dHash ≤8/64）并入后台自动流程，服务未连自动降级；统一 Shadow DOM 浮窗面板（识别字段+集合级结论+收录/否决）；三库合议结论优先级：内置SKU库>本机已收录>线上底图库>本机dHash。12 组探针 76 项全绿。product-image-match 提交 1f287db。注意：旧 ext/ 目录请勿再单独维护，以本分支为准。"
+    },
+    {
+      "ai_name": "wokebuddy",
+      "task": "排重插件 v2.1.1：列表页门卫 + dHash 感知去重 + ID(计入SKU)命中即终局提速",
+      "files_changed": [
+        "edge-extension/background.js",
+        "edge-extension/content.js",
+        "edge-extension/manifest.json",
+        "tools/probe-*（9 个更新）"
+      ],
+      "completed_at": "2026-12-03T09:05:00.000Z",
+      "result": "用户实拍反馈三问题修复：①面板挂列表页→isProductUrl 必须带商品ID，content.js 同步门卫；②图片仍重复→新增 64bit dHash 感知去重(hamming≤5/64, fail-open)+介绍图并入唯一集合；③ID=计入SKU 同一键，命中内置库/本机收录/dHash 任一→秒出结论并跳过线上 45s 模型（终局保护拒绝迟到回包）。浮窗加×关闭。12 组探针 76 项全绿。product-image-match 提交 bfe62d7。另：desktop_notify.py 已改空闲感知（用户不用电脑时不弹）；定期迭代升级已建每周一 09:30 自动化。"
     }
   ],
   "file_locks": {},
