@@ -162,7 +162,7 @@ try {
   const frameInfo = await pageCdp.eval(`(()=>{const f=document.getElementById('__wbGalleryFrame');return f?{id:f.id,src:f.src}:null})()`);
   const topTabs = await (await fetch(`${CDP_BASE}/json/list`)).json();
   const galleryTabs = topTabs.filter(t => /mock-gallery\.html/.test(t.url || ''));
-  const verdictShown = await pageCdp.eval(`!!document.getElementById('__wbComparePanel')`);
+  const verdictShown = await pageCdp.eval(`(()=>{ const h=document.getElementById('__wb_host__'); if(!h||!h.shadowRoot) return false; const w=h.shadowRoot.querySelector('.wrap'); return !!(w && w.innerText); })()`);
   const notices = await readNotices(oc);
   ok('③ 商品页零点击：当前页扫描 + 结果固定为 done', () => {
     assert.ok(st, '后台没有产出结果');

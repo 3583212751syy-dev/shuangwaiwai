@@ -30,43 +30,49 @@ try{
   const page=list.find(t=>t.type==='page'&&t.url.startsWith('file:'));
   const c=await CDP.connect(page.webSocketDebuggerUrl);
   await c.send('Runtime.enable');
-  // 注入 content.js（真实源码）
-  const inj=await c.eval(`(function(){ try { ${src} return 'OK'; } catch(e){ return 'ERR:'+e.message } })()`);
+  // 注入 content.js（真实源码；lib-same.js 先注入供 MLX 解析商品ID/配送）
+  const libSrc = fs.readFileSync(path.join(ROOT, 'edge-extension', 'lib-same.js'), 'utf8');
+  const inj = await c.eval(`(function(){ try { ${libSrc} ${src} return 'OK'; } catch(e){ return 'ERR:'+e.message } })()`);
   if(inj!=='OK') throw new Error('注入 content.js 失败: '+inj);
+  // Shadow DOM 面板读取助手（v2.1.0 起浮窗面板 = #__wb_host__ shadowRoot .wrap）
+  const panelRead = `!function(){ window.__wbPanel = function(){ const h=document.getElementById('__wb_host__'); if(!h||!h.shadowRoot) return null; const w=h.shadowRoot.querySelector('.wrap'); if(!w) return null; return { exists:true, text:w.innerText.slice(0,300), imgs:w.querySelectorAll('img').length, folded:w.classList.contains('folded') }; }; }()`;
+  await c.eval(panelRead);
   // 触发有同款浮层
   const r1=await c.eval(`(function(){
     let out=null;
-    const msg={type:'WB_SHOW_VERDICT',title:'发现 2 组同款/相似',message:'测试商品',state:'done',error:'',matches:[
+    const msg={type:'WB_SHOW_VERDICT',title:'疑似同款 · 底图库命中 2 组',message:'测试商品',state:'done',error:'',
+      setVerdict:{level:'dup',summary:'疑似同款 · 底图库命中 2 组'},skuVerdict:null,sameVerdict:{available:true,stage1:{duplicate:false},stage2:{duplicate:false}},matches:[
       {index:0,kind:'商品多角度图',query:'http://x/q1.jpg',src:'http://x/g1.jpg',title:'图库候选1'},
       {index:1,kind:'买家评论实拍图',query:'http://x/q2.jpg',src:'http://x/g2.jpg',title:'图库候选2'}
     ]};
     window.__handlers.forEach(fn=>fn(msg,{},r=>{out=r}));
-    const p=document.getElementById('__wbComparePanel');
-    return {reply:out,exists:!!p,text:(p?.innerText||'').slice(0,300),imgs:p?.querySelectorAll('img').length||0,rows:p?.querySelectorAll('img').length/2};
+    const p=window.__wbPanel();
+    return {reply:out,exists:p?.exists,text:p?.text,imgs:p?.imgs};
   })()`);
-  ok('① 有同款：当前页弹出对比浮层，网页图↔图库图成对出现',()=>{
+  ok('① 有同款：Shadow DOM 浮窗自动浮现，网页图↔图库图成对出现',()=>{
     assert.equal(r1.reply?.ok,true);
     assert.equal(r1.exists,true);
-    assert.equal(r1.imgs,4,'图片数不对');
-    assert.match(r1.text,/同款|相似/);
+    assert.equal(r1.imgs,4,'配对图数不对（探针页无真实产品图，网格为 0）');
+    assert.match(r1.text,/疑似同款|命中 2 组/);
     assert.match(r1.text,/商品多角度图|买家评论实拍图/);
   });
   // 触发无同款浮层
   const r2=await c.eval(`(function(){
     let out=null;
-    window.__handlers.forEach(fn=>fn({type:'WB_SHOW_VERDICT',title:'图库比对结果 · 未找到同款',message:'测试商品',state:'done',error:'',matches:[]},{},r=>{out=r}));
-    const p=document.getElementById('__wbComparePanel');
-    return {reply:out,exists:!!p,text:(p?.innerText||'').slice(0,300),imgs:p?.querySelectorAll('img').length||0};
+    window.__handlers.forEach(fn=>fn({type:'WB_SHOW_VERDICT',title:'未发现重复',message:'测试商品',state:'done',error:'',
+      setVerdict:{level:'ok',summary:'未发现重复 · 底图库无同款/相似'},skuVerdict:null,sameVerdict:{available:true,stage1:{duplicate:false},stage2:{duplicate:false}},matches:[]},{},r=>{out=r}));
+    const p=window.__wbPanel();
+    return {reply:out,exists:p?.exists,text:p?.text,imgs:p?.imgs};
   })()`);
-  ok('② 无同款：也弹明确提示浮层，不静默',()=>{
+  ok('② 无同款：也弹明确结论卡，不静默',()=>{
     assert.equal(r2.reply?.ok,true);
     assert.equal(r2.exists,true);
-    assert.match(r2.text,/未找到|没有找到/);
-    assert.equal(r2.imgs,0);
+    assert.match(r2.text,/未发现重复|没有找到/);
+    assert.equal(r2.imgs,0,'无同款时应无配对图');
   });
-  // 关闭按钮
-  const r3=await c.eval(`(function(){ const b=document.getElementById('__wbClose'); if(b)b.click(); return !!document.getElementById('__wbComparePanel') })()`);
-  ok('③ 浮层可随时关闭',()=>{ assert.equal(r3,false); });
+  // 折叠按钮（可随时收起浮窗）
+  const r3=await c.eval(`(function(){ const h=document.getElementById('__wb_host__'); const b=h.shadowRoot.querySelector('[data-act="fold"]'); b.click(); return window.__wbPanel().folded })()`);
+  ok('③ 浮窗可随时折叠收起',()=>{ assert.equal(r3,true); });
   // iframe 承载
   const r4=await c.eval(`(function(){
     let out=null;

@@ -133,6 +133,35 @@ function broadcast(productUrl, result) {
   } catch { /* 没有接收方时忽略 */ }
 }
 
+/* 本机 ML 同款识别服务（127.0.0.1:8799，server/same_item_server.py，由用户自行常驻启动）
+ * 两级去重：① SKU 级（items.jsonl 已收录，秒回不下图）② 底图级（代表主图 64bit dHash，汉明距离 ≤8/64 判同一产品）。
+ * 服务未启动时降级可用：结论标注"本机服务未连"，不阻塞内置 SKU 库与线上底图库比对。 */
+const SAME_SERVICE = 'http://127.0.0.1:8799';
+const SAME_ROUTES = { WB_SAME_CHECK: '/api/check', WB_SAME_SAVE: '/api/item', WB_SAME_DIFF: '/api/mark-diff', WB_SAME_HEALTH: '/api/health', WB_SAME_LIST: '/api/list' };
+async function sameService(path, body) {
+  const r = await fetch(SAME_SERVICE + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function sameCheck(data) {
+  try {
+    const j = await sameService('/api/check', {
+      itemId: data.itemId || null,
+      title: data.name || '',
+      url: data.url || '',
+      repImage: (data.images || [])[0] || null,
+      pageType: data.pageType || 'other'
+    });
+    return { available: true, ...j };
+  } catch (e) {
+    return { available: false, error: String(e?.message || e), stage1: { duplicate: false }, stage2: { duplicate: false } };
+  }
+}
+
 /* 集合级判定（v2.0.0）：不是一张一张零散比，而是把「页面识别到的整组图 + SKU」
  * 作为一个商品整体，给出一条总结论——
  *   ① SKU 命中自有库 → 重复商品（最高优先级，排重以本插件为准）；
@@ -142,22 +171,34 @@ function broadcast(productUrl, result) {
  * 浮层、桌面通知、popup 三处共用这一条结论。 */
 function buildSetVerdict(result) {
   const sku = result.skuVerdict || result.scan?.skuVerdict || null;
+  const same = result.sameVerdict || null;
   const n = (result.matches || []).length;
   if (sku?.duplicate) {
     return { level: 'dup', summary: `重复商品 · SKU 命中自有库（${sku.hits.map(h => h.sku).join('、')}）` };
+  }
+  // 本机已收录库（ML 同款识别 items.jsonl）：同 SKU 收录过 = 重复，与内置库同级
+  if (same?.available && same.stage1?.duplicate) {
+    const who = same.stage1.itemId || same.stage1.recorded?.itemId || '';
+    return { level: 'dup', summary: `重复商品 · 本机库已收录${who ? `（${who}）` : ''}` };
   }
   if (n > 0) {
     // 只有页面真的识别到了 SKU 且未命中时才注明；页面压根没识别到编号时不硬说"未命中"
     const skuSeen = sku && ((sku.hits?.length || 0) + (sku.candidates?.length || 0) > 0);
     return { level: 'dup', summary: `疑似同款 · 底图库命中 ${n} 组${skuSeen ? '（SKU 未命中）' : ''}` };
   }
+  // 本机底图 dHash 命中（编号不同但主图指纹同款）
+  if (same?.available && same.stage2?.duplicate) {
+    const m = same.stage2.matched || {};
+    return { level: 'dup', summary: `疑似同一产品 · 本机底图命中${m.itemId ? `（${m.itemId}）` : ''}${m.distance != null ? ` 距离 ${m.distance}/64` : ''}` };
+  }
   if (result.error) {
     return { level: 'warn', summary: '比对未完成 · ' + (result.error || '图库未返回结论') };
   }
   const skuSeen = (sku?.candidates || []).length > 0;
+  const sameOff = same && !same.available ? ' · 本机服务未连' : '';
   return {
     level: 'ok',
-    summary: '未发现重复 · ' + (skuSeen ? 'SKU 识别到但不在自有库，' : '') + '底图库无同款/相似'
+    summary: '未发现重复 · ' + (skuSeen ? 'SKU 识别到但不在自有库，' : '') + '底图库无同款/相似' + sameOff
   };
 }
 
@@ -185,6 +226,7 @@ async function notifyUser(productUrl, result) {
           setVerdict: v,
           matches: (result.matches || []).length > 0 ? result.matches : [],
           skuVerdict: result.skuVerdict || null,
+          sameVerdict: result.sameVerdict || null,
           state: result.state, error: result.error || ''
         }).catch(() => {});
       }
@@ -279,7 +321,8 @@ async function openGalleryTab(url) {
 }
 
 async function scanTab(tabId) {
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+  // lib-same.js 先注入：content.js 的 ML 字段（商品ID/页面类型/配送判定）依赖 window.MLX
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['lib-same.js', 'content.js'] });
   const out = await chrome.tabs.sendMessage(tabId, { type: 'WB_SCAN_PAGE_V2' });
   if (!out?.ok) throw new Error(out?.error || '页面未返回扫描结果');
   return out.data;
@@ -315,14 +358,18 @@ async function ensureResult(tabId, productUrl, force) {
       data.contentDeduped = true;
     }
   } catch { /* 去重失败不影响主流程，按原样送检 */ }
-  // SKU 判重并入自动流程：扫描完立即出结论，与图片比对并行推进、统一落盘
-  const skuVerdict = await skuVerdictFor(data.skuCandidates);
+  // SKU 判重 + 本机服务两级去重并入自动流程：扫描完并行出结论，与图片比对统一落盘
+  const [skuVerdict, sameVerdict] = await Promise.all([
+    skuVerdictFor(data.skuCandidates),
+    sameCheck(data)
+  ]);
   if (skuVerdict) data.skuVerdict = skuVerdict;
   const g = galleryUrlFor(data, c.siteUrl, productUrl);
   const staged = await writeResult(productUrl, {
     state: g ? 'matching' : 'done',
     scan: data,
     skuVerdict,                        // 顶层同时存一份，浮层/通知/popup 直接读，不用进 scan 翻
+    sameVerdict,                       // 本机服务两级去重（SKU 已收录 + 主图 dHash）
     sig: g ? g.sig : sigOf(data),
     queryImages: g ? g.imgs : [],
     matches: [],                       // 重跑时先清空，观察器回传后一次性固定
@@ -330,9 +377,9 @@ async function ensureResult(tabId, productUrl, force) {
     error: '',
     runCount: (prev?.runCount || 0) + 1
   });
-  // SKU 命中 = 最高优先级结论（排重以本插件为准）：不等图片比对（模型加载约 45 秒），
-  // 扫描完立即先告知一次；图片比对完成后 finishGallery 会再给一次集合级总结论。
-  if (skuVerdict?.duplicate) await notifyUser(productUrl, staged);
+  // SKU 命中（内置库或本机已收录）= 最高优先级结论（排重以本插件为准）：不等图片比对
+  //（模型加载约 45 秒），扫描完立即先告知一次；图片比对完成后 finishGallery 再给集合级总结论。
+  if (skuVerdict?.duplicate || sameVerdict?.stage1?.duplicate) await notifyUser(productUrl, staged);
   if (!g) {
     const r = await writeResult(productUrl, { state: 'done', error: '未扫描到可比对图片', retryCount: 0 });
     await notifyUser(productUrl, r);   // 无可比对图也要告诉用户，不静默
@@ -438,6 +485,12 @@ async function finishGallery(msg, senderTabId) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
+    // 本机 ML 同款识别服务代理（收录/否决/重判，浮窗按钮经此转发，绕过页面 CSP）
+    const route = SAME_ROUTES[msg?.type];
+    if (route) {
+      try { return { ok: true, data: await sameService(route, msg.payload) }; }
+      catch (e) { return { ok: false, error: String(e?.message || e) }; }
+    }
     switch (msg?.type) {
       case 'WB_GALLERY_RESULT':
         return await finishGallery(msg, sender?.tab?.id);

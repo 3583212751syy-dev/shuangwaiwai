@@ -60,7 +60,7 @@ const chromeMock = {
     remove: async id => { removed.push(id); tabs.delete(id); },
     sendMessage: async () => ({ ok: true, data: { ...scanData, images: [...scanData.images], reviewImages: [...scanData.reviewImages] } })
   },
-  scripting: { executeScript: async o => { injected.push(o.files?.[0] || 'func'); scanCalls++; return [{ result: {} }]; } }
+  scripting: { executeScript: async o => { injected.push(...(o.files || [o.files?.[0] || 'func'])); scanCalls++; return [{ result: {} }]; } }
 };
 const ctx = { chrome: chromeMock, URL, Date, console, setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, String, Number, Object, Array, Set, Map, Error, RegExp };
 // v2.0.0：background.js 顶部 importScripts('lib/sku.js') —— 沙盒按真实 SW 语义实现：
