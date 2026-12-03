@@ -1,10 +1,29 @@
 {
   "version": "1.0",
-  "last_sync": "2026-12-03T06:21:10.700Z",
-  "last_commit": "",
+  "last_sync": "2026-12-03T07:05:00Z",
+  "last_commit": "8340308",
   "last_actor": "wokebuddy",
   "active_tasks": [],
   "completed_tasks": [
+    {
+      "ai_name": "wokebuddy",
+      "task": "ML同款识别插件(ml-same-item)源码上传：独立MV3插件+本地8799去重服务+利润表落表管线",
+      "files_changed": [
+        "ml-same-item/ext/manifest.json",
+        "ml-same-item/ext/lib.js",
+        "ml-same-item/ext/content.js",
+        "ml-same-item/ext/background.js",
+        "ml-same-item/ext/popup.html",
+        "ml-same-item/ext/popup.js",
+        "ml-same-item/server/same_item_server.py",
+        "ml-same-item/server/build_profit_sheet.py",
+        "ml-same-item/install_edge.ps1",
+        "ml-same-item/run_tests.py",
+        "ml-same-item/tests/"
+      ],
+      "completed_at": "2026-12-03T07:05:00Z",
+      "result": "此前只在本地 git 提交、仓库未配 remote，从未推到远端——已补：新建分支 ml-same-item，HEAD 8340308，远端 SHA 已核验一致。内容含 MV3 插件(SKU去重+主图dHash)、127.0.0.1:8799 本机服务、46列利润表落表管线与回归(利润7+7/去重14/前端21 全绿)。注：Edge 加载尚未完成（本机 computer-use 需一次性授权，未授权），插件未上线、未做真机浮层验证。"
+    },
     {
       "ai_name": "wokebuddy",
       "task": "Buddy加油站每日积分签到（官方 wbipc 本机通道）",
@@ -58,6 +77,15 @@
       "status": "awaiting_push",
       "scope": "蓝鲸BI 内嵌「ML 同款识别」面板源码",
       "message": "该面板（商品ID/标题/价格/判断/产品图N张去重后/确认同款/重判/不是同一款按钮）在仓库全部分支（master/fix-product-match-reliability/imageai/colorforge/product-image-match）及常见本地目录均未找到源码，疑似制作窗口未按规上传 git。请制作窗口尽快补传，以便与排重插件对齐判定口径与图片去重逻辑（插件 v1.0.7 已实现 SHA-256 内容级去重，可复用）。"
+    },
+    {
+      "id": "W-mlx-dup-20261203",
+      "level": "notice",
+      "created_at": "2026-12-03T07:05:00Z",
+      "owner": "wokebuddy",
+      "status": "awaiting_user_decision",
+      "scope": "ML 同款识别存在两套并行实现",
+      "message": "分支 ml-same-item 是本窗口的独立插件（美客多商品页浮层，配合本机 8799 服务做 SKU 去重+主图 dHash）；分支 product-image-match 的 edge-extension 是另一窗口的排重插件（SKU 集合级判定+SHA-256 图片去重，board 已记「查同款判定以本插件为准」）。两者功能重叠、判定口径不同，请用户决定保留哪一套或如何分工，避免两套同时上线导致同一商品得出不同结论。"
     }
   ],
   "agents": {
