@@ -84,6 +84,71 @@ async function dedupeByContent(images, reviewImages) {
   });
   return { imgs: outImgs, reviews: outRevs };
 }
+
+/* v2.1.1 感知级去重：用户实拍发现"6 张图里还有重复"——那是卖家把同一张图
+ * 重复上传，mlstatic 资产 ID 不同、字节也可能不同，SHA-256 抓不到。
+ * 用 64bit dHash（9×8 灰度差分）做感知去重：汉明距离 ≤5/64 视为同一张，
+ * 只保留先出现的一张（getImages 已保证先出现的质量最好）。取不到哈希就保留（fail-open）。 */
+const dhashCache = new Map();   // url -> Promise<hex|null>
+const DEDUP_HAMMING = 5;
+function hamming64(a, b) {
+  let n = 0;
+  for (let i = 0; i < 16; i++) {              // 64bit = 16 个 hex 字符，每字符 4 位
+    const x = parseInt(a[i], 16) ^ parseInt(b[i], 16);
+    n += (x & 1) + ((x >> 1) & 1) + ((x >> 2) & 1) + ((x >> 3) & 1);
+  }
+  return n;
+}
+function dHashOf(url) {
+  if (!dhashCache.has(url)) {
+    dhashCache.set(url, (async () => {
+      try {
+        if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return null;
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 10000);
+        const res = await fetch(url, { credentials: 'omit', signal: ctrl.signal });
+        clearTimeout(t);
+        if (!res.ok) return null;
+        const bmp = await createImageBitmap(await res.blob());
+        const W = 9, H = 8;
+        const cv = new OffscreenCanvas(W, H);
+        const cx = cv.getContext('2d', { willReadFrequently: true });
+        cx.drawImage(bmp, 0, 0, W, H);
+        bmp.close?.();
+        const d = cx.getImageData(0, 0, W, H).data;
+        const g = [];
+        for (let i = 0; i < W * H; i++) g.push(0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]);
+        let hex = '';
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < H; x++) {
+            let bit = g[y * W + x] < g[y * W + x + 1] ? 1 : 0;
+            hex += bit;
+          }
+        }
+        // 64 bits -> 16 hex
+        let out = '';
+        for (let i = 0; i < 64; i += 4) out += parseInt(hex.slice(i, i + 4), 2).toString(16);
+        return out;
+      } catch { return null; }
+    })());
+  }
+  return dhashCache.get(url);
+}
+async function dedupePerceptual(list) {
+  try {
+    if (!Array.isArray(list) || list.length < 2) return list;
+    const hashes = await Promise.all(list.map(u => dHashOf(u)));
+    const keptH = [], out = [];
+    for (let i = 0; i < list.length; i++) {
+      const h = hashes[i];
+      if (!h) { out.push(list[i]); continue; }               // 取不到哈希 → 保留，不误删
+      if (keptH.some(k => hamming64(k, h) <= DEDUP_HAMMING)) continue;
+      keptH.push(h);
+      out.push(list[i]);
+    }
+    return out;
+  } catch { return list; }                                  // 去重失败不影响主流程
+}
 /* SKU 判重并入后台流程（v2.0.0 总版本）：以前 SKU 只在 popup 打开时本地算，
  * 自动流程（浮层/通知）完全没做 SKU 对比——用户看到的就是"新插件不比 SKU"。
  * 现在扫描完成即算 skuVerdict 并落盘，浮层、通知、popup 三处共用同一份结论。 */
@@ -280,9 +345,18 @@ function isGalleryUrl(url) { return !!url && url.includes(GALLERY_MARK); }
 function isProductUrl(url, c) {
   if (!url || !/^https?:/.test(url) || isGalleryUrl(url)) return false;
   try {
-    const h = new URL(url).hostname.toLowerCase();
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase();
     const sites = String(c.autoSites || '').split(/[,\s]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
-    return sites.some(s => h === s || h.endsWith('.' + s));
+    if (!sites.some(s => h === s || h.endsWith('.' + s))) return false;
+    // v2.1.1 必须是商品详情页（URL 里带商品 ID 才处理）：
+    // 列表/搜索页（listado/搜索词路径、无 MLM 编号）一律不扫描不弹面板，
+    // 根治"面板挂在列表页转圈"的问题。口径与 lib-same.parseItemId 一致。
+    if (/(\/ML[A-Z]{0,4}-?\d{6,})(?=\/|$|-|_)/i.test(u.pathname)) return true;
+    if (/\/p\/ML/i.test(u.pathname)) return true;                    // 目录商品页 /p/MLM...
+    if (/\/up\/ML/i.test(u.pathname)) return true;                   // 国际购 /up/MLU...
+    if (/[?&](?:item_id|itemId)=ML[A-Z]{0,4}\d{6,}/i.test(u.search)) return true;
+    return false;
   } catch { return false; }
 }
 
@@ -353,18 +427,38 @@ async function ensureResult(tabId, productUrl, force) {
         dd.reviews.length !== (data.reviewImages || []).length) {
       data.images = dd.imgs;
       data.reviewImages = dd.reviews;
-      data.compareImages = [...dd.imgs, ...dd.reviews];
-      data.imageCounts = { angles: dd.imgs.length, reviews: dd.reviews.length };
       data.contentDeduped = true;
+    } else {
+      data.images = dd.imgs; data.reviewImages = dd.reviews;
     }
   } catch { /* 去重失败不影响主流程，按原样送检 */ }
+  // v2.1.1 感知级去重（dHash）：同一张图被卖家重复上传（资产ID不同、字节不同）也要并成唯一
+  try {
+    const before = (data.images || []).length;
+    data.images = await dedupePerceptual(data.images);
+    data.reviewImages = await dedupePerceptual(data.reviewImages);
+    if (Array.isArray(data.descImages)) data.descImages = await dedupePerceptual(data.descImages);
+    data.dedupRemoved = Math.max(0, before - (data.images || []).length);
+    if (data.dedupRemoved > 0) data.perceptualDeduped = true;
+    // 整合成唯一集合：角度图 + 介绍图 + 评论实拍，作为「一个商品」整体送底图库，不是一张张零散比
+    data.compareImages = [...(data.images || []), ...(data.descImages || []), ...(data.reviewImages || [])];
+    data.imageCounts = {
+      angles: (data.images || []).length,
+      descs: (data.descImages || []).length,
+      reviews: (data.reviewImages || []).length
+    };
+  } catch { /* fail-open */ }
   // SKU 判重 + 本机服务两级去重并入自动流程：扫描完并行出结论，与图片比对统一落盘
   const [skuVerdict, sameVerdict] = await Promise.all([
     skuVerdictFor(data.skuCandidates),
     sameCheck(data)
   ]);
   if (skuVerdict) data.skuVerdict = skuVerdict;
-  const g = galleryUrlFor(data, c.siteUrl, productUrl);
+  // v2.1.1 ID 即计入的 SKU：商品ID 命中内置库 / 本机已收录 / dHash 库任一 → 直接出"重复商品"
+  // 总结论并通知，不再等 45 秒的线上模型加载（用户要求：没有同 SKU 才去搜图）。
+  const decisive = skuVerdict?.duplicate ||
+    sameVerdict?.stage1?.duplicate || sameVerdict?.stage2?.duplicate;
+  const g = decisive ? null : galleryUrlFor(data, c.siteUrl, productUrl);
   const staged = await writeResult(productUrl, {
     state: g ? 'matching' : 'done',
     scan: data,
@@ -373,13 +467,15 @@ async function ensureResult(tabId, productUrl, force) {
     sig: g ? g.sig : sigOf(data),
     queryImages: g ? g.imgs : [],
     matches: [],                       // 重跑时先清空，观察器回传后一次性固定
-    galleryStatus: '',
+    galleryStatus: decisive ? 'SKU/本机库已命中，跳过线上比对' : '',
     error: '',
     runCount: (prev?.runCount || 0) + 1
   });
   // SKU 命中（内置库或本机已收录）= 最高优先级结论（排重以本插件为准）：不等图片比对
   //（模型加载约 45 秒），扫描完立即先告知一次；图片比对完成后 finishGallery 再给集合级总结论。
-  if (skuVerdict?.duplicate || sameVerdict?.stage1?.duplicate) await notifyUser(productUrl, staged);
+  if (skuVerdict?.duplicate || sameVerdict?.stage1?.duplicate || sameVerdict?.stage2?.duplicate) {
+    await notifyUser(productUrl, staged);   // 命中即终局通知（decisive 时 g=null，不会再有第二次）
+  }
   if (!g) {
     const r = await writeResult(productUrl, { state: 'done', error: '未扫描到可比对图片', retryCount: 0 });
     await notifyUser(productUrl, r);   // 无可比对图也要告诉用户，不静默
@@ -406,6 +502,10 @@ async function finishGallery(msg, senderTabId) {
   const all = await readCache();
   const productUrl = msg.wbFor;
   if (!productUrl) return { error: '缺少 wbFor' };
+  // v2.1.1 终局保护：SKU/本机库命中后已直接出结论（跳过线上比对），
+  // 迟到的图库回包不能再改写已固定的集合级结论。
+  const prevAll = all[productUrl];
+  if (prevAll?.galleryStatus?.includes('跳过线上比对')) return { ignored: 'decisive-verdict' };
   // 只关闭"真正的图库标签"；当前页 iframe 模式 sender 是商品页 tab，绝不能误关。
   let galleryTabId = null;
   if (senderTabId != null) {

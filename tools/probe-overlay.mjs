@@ -17,7 +17,7 @@ const testHtml = `<!doctype html><meta charset="utf-8"><body><h1>商品页</h1><
 window.__handlers=[];
 window.chrome={runtime:{onMessage:{addListener:fn=>window.__handlers.push(fn),removeListener:()=>{}}}};
 </script></body>`;
-const testFile = path.join(ROOT, 'work', 'overlay-test.html');
+const testFile = path.join(ROOT, 'work', 'MLM12345678-overlay-test.html');   // v2.1.1 门卫要求 URL 带商品ID
 fs.writeFileSync(testFile, testHtml);
 const child = spawn(EXE, ['--headless=new','--disable-gpu','--no-first-run','--user-data-dir='+PROFILE,'--remote-debugging-port='+PORT,'--window-size=1200,900','file:///'+testFile.replace(/\\/g,'/')], { stdio:'ignore' });
 const sleep = ms => new Promise(r=>setTimeout(r,ms));

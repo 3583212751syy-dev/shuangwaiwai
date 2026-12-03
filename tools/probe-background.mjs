@@ -105,7 +105,7 @@ ok('自动注入 content.js 扫描，结果落盘且状态为 matching', () => {
   assert.equal(r.state, 'matching');
   assert.equal(r.runCount, 1);
   assert.equal(r.queryImages.length, 6);
-  assert.deepEqual(r.scan.images, scanData.images);
+  assert.deepEqual([...r.scan.images], [...scanData.images]);   // 展开成宿主数组，避免跨 realm 原型误判
 });
 ok('图库标签 URL 参数正确：6 张图 + autorun + wbAuto + wbFor + wbSig', () => {
   const t = created[0];

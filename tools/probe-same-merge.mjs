@@ -122,9 +122,12 @@ function makeEnv({ scanSKUs = [], sameServerMock = null } = {}) {
   env.addProductTab();
   await env.onComplete();
   await settle(); await settle();
-  ok('② 本机已收录 → 不等图片比对立即通知「重复商品 · 本机库已收录」', () => {
+  ok('② 本机已收录 → 不等图片比对立即通知「重复商品 · 本机库已收录」，且跳过线上模型比对', () => {
     const r = env.store.wbResults?.[PRODUCT];
-    assert.equal(r.state, 'matching', '图片比对应仍在进行');
+    // v2.1.1：命中即终局——不再等 45 秒线上模型，state 直接 done、不建图库标签
+    assert.equal(r.state, 'done', 'SKU/本机库命中应直接出结论，不再 matching');
+    assert.match(r.galleryStatus || '', /跳过线上比对/);
+    assert.equal(env.created.length, 0, '命中时不得开图库标签/iframe');
     const n = env.tabMsgs.filter(m => m.type === 'DESKTOP');
     assert.ok(n.length >= 1, '未立即通知');
     assert.match(n[0].title, /重复商品 · 本机库已收录（MLM0000000001）/);
@@ -154,22 +157,19 @@ function makeEnv({ scanSKUs = [], sameServerMock = null } = {}) {
   });
 }
 
-// ---- ④ dHash 命中（stage2.duplicate=true、线上 0 组）→ 疑似同一产品 ----
+// ---- ④ dHash 命中（stage2.duplicate=true）→ 疑似同一产品，命中即终局不再开图库 ----
 {
   const env = makeEnv({ sameServerMock: { stage1: { duplicate: false }, stage2: { duplicate: true, matched: { itemId: 'MLM1300484132', distance: 6 } } } });
   env.addProductTab();
   await env.onComplete();
   await settle(); await settle();
-  const tab = env.created[0];
-  const desktopBefore = env.tabMsgs.filter(m => m.type === 'DESKTOP').length;
-  await env.handleMessage(
-    { type: 'WB_GALLERY_RESULT', wbFor: PRODUCT, imgs: env.scanData.images, items: [], status: '查找完成', done: true },
-    { tab: { id: tab.id } }
-  );
-  await settle();
-  ok('④ 编号不同但主图 dHash 命中 → 集合级结论「疑似同一产品 · 本机底图命中」含距离', () => {
+  ok('④ 编号不同但主图 dHash 命中 → 集合级结论「疑似同一产品 · 本机底图命中」含距离，且不再等线上模型', () => {
+    const r = env.store.wbResults?.[PRODUCT];
+    assert.equal(r.state, 'done', 'dHash 命中即终局，不再 matching');
+    assert.match(r.galleryStatus || '', /跳过线上比对/);
+    assert.equal(env.created.length, 0, '命中时不得开图库标签/iframe');
     const n = env.tabMsgs.filter(m => m.type === 'DESKTOP');
-    assert.equal(n.length, desktopBefore + 1, '最终通知缺失');
+    assert.ok(n.length >= 1, '最终通知缺失');
     assert.match(n.at(-1).title, /疑似同一产品 · 本机底图命中（MLM1300484132） 距离 6\/64/);
   });
 }

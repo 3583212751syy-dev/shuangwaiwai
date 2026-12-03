@@ -18,7 +18,10 @@ if (!fs.existsSync(HTML)) {
   console.error('缺少真实页 DOM 快照：' + HTML + '\n用法：node tools/probe-ml-images.mjs <商品页.html>');
   process.exit(2);
 }
-const TESTPAGE = 'file:///' + HTML.replace(/\\/g, '/');
+// v2.1.1 门卫：mock 页 URL 必须带商品ID（/MLM12345678）才允许扫描
+const mlmFile = path.join(ROOT, 'work', 'MLM12345678-dom.html');
+fs.copyFileSync(HTML, mlmFile);
+const TESTPAGE = 'file:///' + mlmFile.replace(/\\/g, '/');
 
 const args = [
   '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',

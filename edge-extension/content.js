@@ -57,6 +57,15 @@ const PANEL_CSS = [
 
   const MLX = window.MLX || {};   // lib-same.js：商品ID/页面类型/图片归一化/配送判定
 
+  /* v2.1.1 页面门卫：只有商品详情页（URL 带商品ID）才建面板/参与比对。
+   * 列表页、搜索页、首页一律静默退出——用户截图里"面板挂在列表页"就是缺这道门。 */
+  const PAGE_ITEM = MLX.parseItemId ? MLX.parseItemId(location.href)
+    : (() => { const m = location.href.match(/\/(ML[A-Z]{0,4})-?(\d{6,})/i); return m ? (m[1] + m[2]).toUpperCase() : null; })();
+  if (!PAGE_ITEM) {
+    // 非商品页：只保留消息回包能力（回 not-product-page），绝不渲染面板
+    window.__wbScanListenerNonProduct = true;
+  }
+
   /* ---------- 通用工具 ---------- */
   function clean(s) {
     if (s == null) return '';
@@ -219,6 +228,32 @@ const PANEL_CSS = [
     return [...byKey.values()].slice(0, 12);
   }
 
+  /* ---------- 产品介绍/规格区配图（v2.1.1 并入集合）---------- */
+  function getDescriptionImages(exclude) {
+    const byKey = new Map(), excluded = new Set(exclude || []);
+    const add = u => {
+      const abs = toAbs(u);
+      if (!abs || isBadImage(abs)) return;
+      const k = imageKey(abs);
+      if (excluded.has(k)) return;
+      const prev = byKey.get(k);
+      if (!prev || imageScore(abs) > imageScore(prev)) byKey.set(k, abs);
+    };
+    const nodes = document.querySelectorAll(
+      '[itemprop="description"] img, [data-testid*="description"] img, ' +
+      '[class*="item-description"] img, [class*="product-description"] img, ' +
+      '[class*="ui-pdp-description"] img, [class*="specs-section"] img, ' +
+      '[class*="technical-specs"] img, section[class*="description"] img'
+    );
+    for (const el of nodes) {
+      add(el.getAttribute?.('src') || el.src);
+      add(el.currentSrc);
+      add(el.dataset?.src || el.getAttribute?.('data-original'));
+      if (el.srcset) for (const p of el.srcset.split(',')) add(p.trim().split(/\s+/)[0]);
+    }
+    return [...byKey.values()].slice(0, 12);
+  }
+
   /* ---------- 规格 / 价格 / SKU ---------- */
   function getSpecs() {
     const lines = [];
@@ -338,12 +373,13 @@ const PANEL_CSS = [
   function scan() {
     const images = getImages();
     const reviewImages = getReviewImages(images.map(imageKey));
+    const descImages = getDescriptionImages(images.concat(reviewImages).map(imageKey));
     const ship = getShipping();
     return {
       url: location.href,
       title: document.title,
       name: getTitle(),
-      itemId: getItemId(),
+      itemId: PAGE_ITEM || getItemId(),
       pageType: getPageType(),
       price: getPrice(),
       seller: getSeller(),
@@ -353,8 +389,10 @@ const PANEL_CSS = [
       images,
       rep: images[0] || null,
       reviewImages,
-      compareImages: [...images, ...reviewImages],
-      imageCounts: { angles: images.length, reviews: reviewImages.length },
+      descImages,
+      // 整合成一个唯一集合送底图库：角度图 + 介绍图 + 评论实拍，不是一张张零散比
+      compareImages: [...images, ...descImages, ...reviewImages],
+      imageCounts: { angles: images.length, descs: descImages.length, reviews: reviewImages.length },
       specs: getSpecs(),
       skuCandidates: getSKUCandidates(),
       scannedAt: new Date().toISOString()
@@ -442,10 +480,11 @@ const PANEL_CSS = [
     const badgeCls = level === 'dup' ? 'badge red' : level === 'ok' ? 'badge green' : level === 'warn' ? 'badge amber' : 'badge gray';
     const summary = v?.setVerdict?.summary || '识别比对中…（内置SKU库 + 本机库 + 线上底图库）';
 
-    const imgs = (s?.images || []).slice(0, 6).map((u, i) =>
+    // v2.1.1 集成唯一集合网格：角度图 + 介绍图（后台已内容级+dHash 去重后落盘）
+    const gridImgs = [...(s?.images || []), ...(s?.descImages || [])].slice(0, 9).map((u, i) =>
       `<div class="thumb${state.rep === u ? ' sel' : ''}" data-img="${esc(u)}">` +
       `<img src="${esc(u)}" loading="lazy" referrerpolicy="no-referrer">` +
-      `<i>${i === 0 ? '代表' : ''}</i></div>`).join('');
+      `<i>${i === 0 ? '代表' : (u === (s?.descImages || [])[0] ? '介绍' : '')}</i></div>`).join('');
 
     const pairRows = hasMatches ? (v.matches || []).map(x =>
       `<div class="pair">` +
@@ -460,9 +499,11 @@ const PANEL_CSS = [
         '<b>选品排重 · ML同款识别</b><span class="grow"></span>' +
         '<span class="mini">' + esc(s?.pageType || '') + '</span>' +
         '<button class="ico" data-act="fold">' + (state.folded ? '□' : '—') + '</button>' +
+        '<button class="ico" data-act="close" title="关闭（本页不再弹）">×</button>' +
       '</div>' +
       '<div class="bd">' +
-        '<div class="row"><span class="k">商品ID</span><span class="v mono">' + esc(s?.itemId || '未取到') + '</span></div>' +
+        '<div class="row"><span class="k">商品ID</span><span class="v mono">' + esc(s?.itemId || '未取到') +
+          '<span class="mini">（计入SKU，与库内同一键）</span></span></div>' +
         '<div class="row"><span class="k">标题</span><span class="v">' + esc((s?.name || '').slice(0, 100)) + '</span></div>' +
         '<div class="row"><span class="k">价格</span><span class="v strong">' + (s?.price ? 'MX$' + esc(s.price) : '—') + '</span>' +
           '<span class="tag ' + (s?.isFull ? 'ok' : 'warn') + '">' + esc(s?.shippingKind || '未知') + '</span></div>' +
@@ -477,9 +518,11 @@ const PANEL_CSS = [
           (same2 && v?.sameVerdict?.stage2?.matched
             ? '<div class="mini">本机 dHash：距 ' + esc(v.sameVerdict.stage2.matched.distance) + '/64 · ' + esc(v.sameVerdict.stage2.matched.itemId || '') + '</div>'
             : '') + '</span></div>' +
-        '<div class="sec"><span class="k">产品图 ' + (s?.imageCounts?.angles ?? 0) + ' 张去重后' +
-          (s?.imageCounts?.reviews ? ' + 评论实拍 ' + s.imageCounts.reviews + ' 张' : '') + '</span></div>' +
-        '<div class="thumbs">' + (imgs || '<div class="empty">未取到主图</div>') + '</div>' +
+        '<div class="sec"><span class="k">集合（唯一化后）：产品图 ' + (s?.imageCounts?.angles ?? 0) +
+          (s?.imageCounts?.descs ? ' + 介绍图 ' + s.imageCounts.descs : '') +
+          (s?.imageCounts?.reviews ? ' + 评论实拍 ' + s.imageCounts.reviews : '') + ' 张' +
+          (s?.dedupRemoved ? ' · 已去重 ' + s.dedupRemoved + ' 张重复' : '') + '</span></div>' +
+        '<div class="thumbs">' + (gridImgs || '<div class="empty">未取到主图</div>') + '</div>' +
         '<div class="sec"><span class="k">本机去重</span>' + serviceDots(v) + '</div>' +
         (pairRows ? '<div class="sec"><span class="k">线上底图库命中（网页图 ↔ 图库图）</span></div>' + pairRows : '') +
         '<div class="acts">' +
@@ -558,13 +601,19 @@ const PANEL_CSS = [
     if (!b) return;
     const act = b.getAttribute('data-act');
     if (act === 'fold') { state.folded = !state.folded; renderPanel(); }
+    else if (act === 'close') {          // ×：本页关闭不再弹（新导航会重新识别）
+      state.closed = true;
+      const h = document.getElementById(HOST_ID);
+      h?.remove();
+    }
     else if (act === 'save') saveItem();
     else if (act === 'recheck') recheck();
     else if (act === 'diff') markDiff();
   }
 
-  // WB_SHOW_VERDICT / WB_RESULT_UPDATED：把后台固定结果渲染进面板（自动展开）
+  // WB_SHOW_VERDICT / WB_RESULT_UPDATED：把后台固定结果渲染进面板（用户点 × 关闭后不再打扰）
   function applyVerdict(msg) {
+    if (state.closed) return;
     state.verdict = msg;
     state.folded = false;
     if (msg?.scan) state.scan = msg.scan;
@@ -589,6 +638,7 @@ const PANEL_CSS = [
 
   window[KEY] = (msg, sender, reply) => {
     if (msg?.type === 'WB_SCAN_PAGE_V2') {
+      if (!PAGE_ITEM) return reply({ ok: false, error: 'not-product-page' });   // 列表页门卫
       try {
         const data = scan();
         state.scan = data;
@@ -599,6 +649,7 @@ const PANEL_CSS = [
       } catch (e) { reply({ ok: false, error: String(e?.message || e) }); }
       return true;
     }
+    if (!PAGE_ITEM) return reply({ ok: false, error: 'not-product-page' });     // 其余消息同理
     if (msg?.type === 'WB_EMBED_GALLERY') {
       try { embedGallery(msg.url); reply({ ok: true }); }
       catch (e) { reply({ ok: false, error: String(e?.message || e) }); }
@@ -629,5 +680,6 @@ const PANEL_CSS = [
   chrome.runtime.onMessage.addListener(window[KEY]);
 
   // 先把面板建出来（「识别比对中…」占位），后台 complete 注入后马上可感知
-  renderPanel();
+  // v2.1.1：仅商品详情页；列表/搜索页静默，不再出现挂在页面上的空面板
+  if (PAGE_ITEM) renderPanel();
 })();

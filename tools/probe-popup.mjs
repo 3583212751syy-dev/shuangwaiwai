@@ -22,7 +22,7 @@ const el = id => {
 };
 const A = n => `https://http2.mlstatic.com/D_NQ_NP_${n}-MLM1_012026-O.webp`;
 const R = 'https://http2.mlstatic.com/D_NQ_NP_2X_832005-MLA1_102026-O.webp';
-const PRODUCT = 'https://www.mercadolibre.com.mx/p/MLM1';
+const PRODUCT = 'https://www.mercadolibre.com.mx/p/MLM10000001';
 const scan = {
   images: [A('974063'), A('825457'), A('643576'), A('840083'), A('868518')],
   reviewImages: [R], name: '测试商品', url: PRODUCT,

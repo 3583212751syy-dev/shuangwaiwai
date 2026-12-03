@@ -21,7 +21,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EXT = path.join(ROOT, 'edge-extension').replace(/\\/g, '/');
 const PROFILE = path.join(ROOT, 'work', 'probe-iframe-e2e-profile-' + process.pid).replace(/\\/g, '/');
 fs.mkdirSync(path.dirname(PROFILE), { recursive: true });
-const TESTPAGE = `http://127.0.0.1:${HTTP_PORT}/extension-test-page.html`;
+const TESTPAGE = `http://127.0.0.1:${HTTP_PORT}/p/MLM0000000001`;   // v2.1.1 门卫要求 URL 带商品ID
 const GALLERY = `http://127.0.0.1:${HTTP_PORT}/mock-gallery.html`;
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/wFf2n9AAAAAElFTkSuQmCC', 'base64');
 const IMG = id => `http://127.0.0.1:${HTTP_PORT}/img/D_NQ_NP_${id}-MLM110908396490_052026-O.webp`;

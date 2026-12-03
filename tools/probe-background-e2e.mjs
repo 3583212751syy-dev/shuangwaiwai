@@ -18,7 +18,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EXT = path.join(ROOT, 'edge-extension').replace(/\\/g, '/');
 const PROFILE = path.join(ROOT, 'work', 'probe-bg-e2e-profile-' + process.pid).replace(/\\/g, '/');
 fs.mkdirSync(path.dirname(PROFILE), { recursive: true });
-const TESTPAGE = `http://127.0.0.1:${HTTP_PORT}/extension-test-page.html`;
+const TESTPAGE = `http://127.0.0.1:${HTTP_PORT}/p/MLM0000000001`;   // v2.1.1 门卫要求 URL 带商品ID
 const GALLERY = `http://127.0.0.1:${HTTP_PORT}/mock-gallery.html`;
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/wFf2n9AAAAAElFTkSuQmCC', 'base64');
 // 用 content.js 认识的真实选择器构造商品页：5 个角度 + 1 个视频格（应跳过）+ 1 张买家评论图。

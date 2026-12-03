@@ -127,6 +127,26 @@ try {
     });
   }
 
+  // ---- v2.1.1：商品页门卫 + dHash 感知去重 ----
+  {
+    ok('⑤ 商品页门卫：列表/搜索/首页一律拒绝，带商品ID的详情页放行', () => {
+      const c = { autoSites: 'mercadolibre.com.mx' };
+      assert.equal(ctx.isProductUrl('https://listado.mercadolibre.com.mx/herramientas/herramientas-manuales/nuevo.juego-4-barras-palancas-golpe', c), false, '列表页不应放行');
+      assert.equal(ctx.isProductUrl('https://listado.mercadolibre.com.mx/juego-4-barras', c), false, '搜索页不应放行');
+      assert.equal(ctx.isProductUrl('https://www.mercadolibre.com.mx/', c), false, '首页不应放行');
+      assert.equal(ctx.isProductUrl('https://articulo.mercadolibre.com.mx/MLM-3158045152-juego-barras-_JM', c), true, '详情页应放行');
+      assert.equal(ctx.isProductUrl('https://www.mercadolibre.com.mx/p/MLM3158045152', c), true, '目录商品页应放行');
+      assert.equal(ctx.isProductUrl('https://www.mercadolibre.com.mx/item/MLM12345678', c), true, 'item 详情页应放行');
+    });
+    const imgs = ['https://x/a.webp', 'https://x/b.webp'];
+    const out = await ctx.dedupePerceptual(imgs);
+    ok('⑥ dHash 感知去重：沙盒取不到哈希 → fail-open 全保留；hamming64 数值正确', () => {
+      assert.equal(ctx.hamming64('0000000000000000', 'ffffffffffffffff'), 64, '全反位汉明距应为 64');
+      assert.equal(ctx.hamming64('ffffffffffffffff', 'ffffffffffffffff'), 0, '相同哈希汉明距应为 0');
+      assert.deepEqual([...out], [...imgs], '沙盒无 createImageBitmap 时应原样保留');
+    });
+  }
+
   console.log('RESULT ALL PASS', pass);
 } catch (e) {
   console.log('PROBE ERROR', e.stack || e.message);

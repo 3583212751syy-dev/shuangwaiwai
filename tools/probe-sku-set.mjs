@@ -1,6 +1,6 @@
 /* v2.0.0 总版本核心探针：SKU 判重并入后台自动流程 + 集合级判定
  * 验证：
- *  ① 扫描完成即算 skuVerdict 并落盘（命中内置 MLM 条目）→ 状态仍 matching，不等图片比对
+ *  ① 扫描完成即算 skuVerdict 并落盘（命中内置 MLM 条目）→ v2.1.1 命中即终局：state done、跳过线上比对
  *  ② SKU 命中 → 不等模型加载（约 45 秒）立即先通知一次，结论为「重复商品 · SKU 命中自有库」
  *  ③ 未命中 → skuVerdict.duplicate=false，识别到的候选保留在结论里
  *  ④ 图片比对完成（finishGallery）→ 最终通知为集合级总结论（SKU 命中覆盖图片命中）
@@ -96,7 +96,9 @@ function makeEnv({ scanSKUs = [], storage = {}, galleryMode = 'background' } = {
     assert.ok(r, '结果未落盘');
     assert.equal(r.skuVerdict?.duplicate, true, '内置库真实条目未命中');
     assert.match(r.skuVerdict?.hits?.[0]?.item?.sources?.[0]?.sheet || '', /产品排重/, '命中依据应可追溯到源表');
-    assert.equal(r.state, 'matching', '图片比对应仍在进行');
+    // v2.1.1：命中即终局，直接 done 并跳过线上比对（不再有第二次通知）
+    assert.equal(r.state, 'done', 'SKU 命中应直接出结论，不再 matching');
+    assert.match(r.galleryStatus || '', /跳过线上比对/);
   });
   ok('② SKU 命中 → 不等图片比对立即先通知，结论为重复商品', () => {
     const n = env.tabMsgs.filter(m => m.type === 'DESKTOP');
@@ -122,29 +124,28 @@ function makeEnv({ scanSKUs = [], storage = {}, galleryMode = 'background' } = {
   });
 }
 
-// ---- ④ finishGallery：SKU 命中覆盖图片命中，最终结论仍是重复商品 ----
+// ---- ④ v2.1.1：SKU 命中即终局——不开图库，迟到的图库回包也不能改写结论 ----
 {
   const env = makeEnv({ scanSKUs: ['MLM1300484132'] });
   env.addProductTab();
   await env.onComplete();
   await settle(); await settle();
-  const tab = env.created[0];
   const desktopBefore = env.tabMsgs.filter(m => m.type === 'DESKTOP').length;
+  // 模拟迟到的图库回包（正常流程此时根本不会有图库）
   await env.handleMessage(
     { type: 'WB_GALLERY_RESULT', wbFor: PRODUCT, imgs: env.scanData.images, items: [{ index: 0, title: '图库候选', src: 'https://x/y.webp' }], status: '查找完成', done: true },
-    { tab: { id: tab.id } }
+    { tab: { id: 999 } }
   );
   await settle();
-  ok('④ 图片比对完成 → 集合级总结论仍以 SKU 命中为准（排重以本插件为准）', () => {
+  ok('④ SKU 命中终局：不开图库，迟到回包不改写集合级结论（排重以本插件为准）', () => {
     const r = env.store.wbResults?.[PRODUCT];
     assert.equal(r.state, 'done');
-    assert.equal((r.matches || []).length, 1, '图片命中应固定');
+    assert.equal((r.matches || []).length, 0, '迟到回包不得写入 matches');
+    assert.match(r.galleryStatus || '', /跳过线上比对/);
     const n = env.tabMsgs.filter(m => m.type === 'DESKTOP');
-    assert.equal(n.length, desktopBefore + 1, '最终通知缺失');
-    assert.match(n.at(-1).title, /重复商品 · SKU 命中自有库/, 'SKU 命中优先于图片命中');
+    assert.equal(n.length, desktopBefore, '终局后不得再有第二条通知');
     const v = env.tabMsgs.filter(m => m.type === 'WB_SHOW_VERDICT').at(-1);
-    assert.ok(v.setVerdict?.level === 'dup' && v.skuVerdict?.duplicate, '浮层最终消息带 skuVerdict + dup 结论');
-    assert.ok(v.matches.length === 1, '浮层仍列出命中配对供复核');
+    assert.ok(v.setVerdict?.level === 'dup' && v.skuVerdict?.duplicate, '最终浮层消息带 skuVerdict + dup 结论');
   });
 }
 

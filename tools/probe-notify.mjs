@@ -27,7 +27,7 @@ function makeChrome(opts = {}) {
   const removed = [];
   const updated = [];
   const tabs = [
-    { id: 100, url: 'https://www.mercadolibre.com.mx/item/MLM123', title: '商品页' },
+    { id: 100, url: 'https://www.mercadolibre.com.mx/item/MLM12345678', title: '商品页' },
     { id: 200, url: 'https://product-image-match.app.workbuddy.host/?sharecode=x&wbAuto=1', title: '图库' }
   ];
   const cfg = {
@@ -119,7 +119,7 @@ function loadBackground(chrome) {
 async function testNotify() {
   const { chrome, _state } = makeChrome();
   const ctx = loadBackground(chrome);
-  const productUrl = 'https://www.mercadolibre.com.mx/item/MLM123';
+  const productUrl = 'https://www.mercadolibre.com.mx/item/MLM12345678';
   await ctx.notifyUser(productUrl, { state: 'done', matches: [{ index: 0, query: 'q', src: 's' }], scan: { name: '测试商品', imageCounts: { angles: 5, reviews: 1 } } });
   await ctx.notifyUser(productUrl, { state: 'done', matches: [], scan: { name: '测试商品' } });
   await ctx.notifyUser(productUrl, { state: 'done', matches: [], error: '模型加载失败', scan: { name: '测试商品' } });
@@ -143,7 +143,7 @@ async function testNotify() {
 
 // ---- ③ finishGallery 卡住：如实报错 + 自动重试，不假报 ----
 async function testStuckRetry() {
-  const cacheKey = 'https://www.mercadolibre.com.mx/item/MLM123';
+  const cacheKey = 'https://www.mercadolibre.com.mx/item/MLM12345678';
   const prev = { state: 'matching', scan: { images: ['a', 'b'] }, queryImages: ['a', 'b'], galleryUrl: 'https://product-image-match.app.workbuddy.host/?sharecode=x&wbAuto=1', retryCount: 0, runCount: 1, updatedAt: Date.now() };
   const { chrome, _state } = makeChrome({ storage: { wbResults: { [cacheKey]: prev } } });
   const ctx = loadBackground(chrome);
@@ -161,7 +161,7 @@ async function testStuckRetry() {
 
 // ---- ④ 重试耗尽：如实固定失败结果，不假报 ----
 async function testRetryExhausted() {
-  const cacheKey = 'https://www.mercadolibre.com.mx/item/MLM123';
+  const cacheKey = 'https://www.mercadolibre.com.mx/item/MLM12345678';
   const prev = { state: 'matching', scan: { images: ['a'] }, queryImages: ['a'], retryCount: 2, runCount: 1, updatedAt: Date.now() };
   const { chrome, _state } = makeChrome({ storage: { wbResults: { [cacheKey]: prev } } });
   const ctx = loadBackground(chrome);
@@ -177,7 +177,7 @@ async function testRetryExhausted() {
 
 // ---- ⑤ 后台标签模式关图库标签不关商品页；iframe 模式都不关 ----
 async function testTabClose() {
-  const cacheKey = 'https://www.mercadolibre.com.mx/item/MLM123';
+  const cacheKey = 'https://www.mercadolibre.com.mx/item/MLM12345678';
   const prev = { state: 'matching', scan: { images: ['a'] }, queryImages: ['a'], retryCount: 0, runCount: 1, updatedAt: Date.now() };
   // 后台标签模式：sender=图库标签 200 → 只关 200
   {
