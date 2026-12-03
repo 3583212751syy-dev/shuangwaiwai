@@ -291,6 +291,8 @@ def build(items, proc, out_path, dry=False):
                 notes.append("采购价临界点≤%.2f元(超则破线)" % u_max)
         if it.get("shippingKind") and it["shippingKind"] != "FULL本土":
             notes.append("配送=%s(非FULL本土，不作为选品依据)" % it["shippingKind"])
+        if ext.get("note"):
+            notes.append(ext["note"])
         ws["AE%d" % row] = "；".join(notes)
 
         # 产品图：本地已存的原图嵌进 AI 列
