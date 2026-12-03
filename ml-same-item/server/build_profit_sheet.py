@@ -268,15 +268,27 @@ def build(items, proc, out_path, dry=False):
         for letter in ("S", "T", "U", "V", "Z", "AB", "AD", "AP"):
             ws["%s%d" % (letter, row)].number_format = "0.00"
 
-        # 备注：来源标识开头 + 完整度 + 利润临界点
+        # 备注：来源标识开头 + 完整度 + 红线判定 + 利润临界点
         notes = [ORIGIN]
         if missing:
             notes.append("待补：" + "、".join(CN_LABEL.get(k, k) for k in missing))
         else:
+            try:
+                from profit_261117 import compute
+                r = compute({"length": ext["length"], "width": ext["width"],
+                             "height": ext["height"], "weight": ext["weight"],
+                             "purchase": ext["purchase"], "price": price,
+                             "commission": vals["W"]})
+                if r.get("可做"):
+                    notes.append("红线全过→可做")
+                else:
+                    notes.append("不做：" + (r.get("原因") or "红线未过"))
+            except Exception as e:
+                notes.append("利润判定失败:%s" % e)
             u_max = purchase_ceiling(price, vals["W"],
                                     ext["length"], ext["width"], ext["height"], ext["weight"])
             if u_max is not None:
-                notes.append("采购价临界点 ≤%.2f元(按投产比/毛利双红线反解，超则不做)" % u_max)
+                notes.append("采购价临界点≤%.2f元(超则破线)" % u_max)
         if it.get("shippingKind") and it["shippingKind"] != "FULL本土":
             notes.append("配送=%s(非FULL本土，不作为选品依据)" % it["shippingKind"])
         ws["AE%d" % row] = "；".join(notes)
