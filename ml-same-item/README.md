@@ -73,3 +73,26 @@ python D:/ai-tools/ml-same-item/run_tests.py
 - 目录聚合页（`/p/MLMxxxx`）会聚合多卖家，页面类型标 `catalog`，建议用具体商品页识别。
 - 主图 dHash 对"同款但完全换角度拍摄"会漏判（属视觉检索固有局限），故 8–14 区间只提示复核。
 - 落表到 26.11.17 版 xlsx 不走 openpyxl（会丢 DISPIMG 单元格图），走 WPS/editor-sdk 追加。
+
+## 真机自测（2026-12-03 通过 24 项）
+
+```
+# 1) 先起服务
+python server/same_item_server.py
+# 2) 带扩展启动真实 Edge 跑真实美客多商品页（会弹出浏览器窗口）
+node tests/test_live_edge.mjs
+```
+
+断言覆盖：扩展加载 → 浮层注入 → 绿点连通 → 商品ID/标题/售价/卖家 → 图片资产去重且全为大图 → FULL本土判定 → 收录落库 → 重开判重复 → 异SKU同图二级命中 → 浮层可拖动。
+
+### 字段取数口径（真机校准）
+| 字段 | 取法 | 不能用的取法 |
+|---|---|---|
+| 售价 | JSON-LD `Product.offers.price` | `.ui-pdp-price .andes-money-amount__fraction`（常命中划线原价） |
+| FULL | `[class*="fulfillment-info"]` 文本含 `Almacenado y enviado por Full` | 全页 grep "Full" |
+| 跨境 | 配送/购买区出现 `Internacional` | 全页 grep（分类导航也有该词） |
+| 卖家 | `[class*="seller"]` 文本 `Vendido por <名> MercadoLíder` | `.ui-pdp-seller__*`（新版已废） |
+| 图片 | 资产ID `<hash>-<CODE><id>_<批次>`，同 key 取 `-F` 大图 | 按完整 URL 去重（-R/-F/-O 会重复） |
+
+### 无购买区的页面
+商品下架/缺货时页面没有价格块和 fulfillment 节点，此时配送判为「未知(页面无购买区)」，不会误报 FULL本土。
