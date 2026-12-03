@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "选品排重助手 · 网页一键扫描",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "打开商品链接在当前页识别并内嵌底图库比对，不开新标签；有同款/相似或没有都主动通知，结果固定保存，打开面板不重做。",
   "permissions": ["activeTab", "scripting", "storage", "tabs", "notifications", "webNavigation"],
   "host_permissions": ["<all_urls>"],

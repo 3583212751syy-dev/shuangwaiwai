@@ -48,6 +48,40 @@ function queryImages(d) {
   }
   return all;
 }
+
+/* 内容级去重：卖家常把同一张图上传多次，资产 ID 不同但内容完全一样，
+ * imageKey 按资产去重抓不住，面板就会出现"多角度图全是同一张"。
+ * 这里下载图片字节算 SHA-256（只读前 256KB 足够判定），视觉重复只留一张。
+ * 取不到字节（网络失败/防盗链）按原样保留——宁可多显示也不误删真实角度图。 */
+async function hashUrlBytes(u) {
+  try {
+    const r = await fetch(u, { credentials: 'omit' });
+    if (!r.ok) return '';
+    const buf = await r.arrayBuffer();
+    const d = await crypto.subtle.digest('SHA-256', buf.byteLength > 262144 ? buf.slice(0, 262144) : buf);
+    return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch { return ''; }
+}
+async function dedupeByContent(images, reviewImages) {
+  const imgs = images || [], revs = reviewImages || [];
+  const [ih, rh] = await Promise.all([
+    Promise.all(imgs.map(hashUrlBytes)),
+    Promise.all(revs.map(hashUrlBytes))
+  ]);
+  const seen = new Set();
+  const outImgs = [], outRevs = [];
+  imgs.forEach((u, i) => {
+    const h = ih[i];
+    if (h) { if (seen.has(h)) return; seen.add(h); }   // 与前面内容相同 → 丢弃
+    outImgs.push(u);
+  });
+  revs.forEach((u, i) => {
+    const h = rh[i];
+    if (h) { if (seen.has(h)) return; seen.add(h); }   // 评论图与图库图同内容也去重
+    outRevs.push(u);
+  });
+  return { imgs: outImgs, reviews: outRevs };
+}
 function galleryUrlFor(d, siteUrl, productUrl) {
   const imgs = queryImages(d);
   if (!imgs.length) return null;
@@ -209,6 +243,18 @@ async function ensureResult(tabId, productUrl, force) {
   }
 
   const data = await scanTab(tabId);
+  // 内容级去重：多角度图里"资产ID不同但内容相同"的重复图只保留一张
+  try {
+    const dd = await dedupeByContent(data.images, data.reviewImages);
+    if (dd.imgs.length !== (data.images || []).length ||
+        dd.reviews.length !== (data.reviewImages || []).length) {
+      data.images = dd.imgs;
+      data.reviewImages = dd.reviews;
+      data.compareImages = [...dd.imgs, ...dd.reviews];
+      data.imageCounts = { angles: dd.imgs.length, reviews: dd.reviews.length };
+      data.contentDeduped = true;
+    }
+  } catch { /* 去重失败不影响主流程，按原样送检 */ }
   const g = galleryUrlFor(data, c.siteUrl, productUrl);
   await writeResult(productUrl, {
     state: g ? 'matching' : 'done',
