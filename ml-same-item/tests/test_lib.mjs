@@ -22,19 +22,29 @@ eq(L.parsePageType('https://www.mercadolibre.com.mx/x/p/MLM22745123'), 'catalog'
 eq(L.parsePageType('https://articulo.mercadolibre.com.mx/MLM-1234567890-a'), 'item', 'item');
 eq(L.parsePageType('https://www.mercadolibre.com.mx/up/MLMU1234'), 'up', 'up');
 
-// --- 大图归一化 ---
-eq(L.bigImage('https://http2.mlstatic.com/D_NQ_NP_2X_974063-MLM3266931853_0-I.jpg'),
-   'https://http2.mlstatic.com/D_NQ_NP_3X_974063-MLM3266931853_0-O.jpg', '2X/-I 升到 3X/-O');
-eq(L.bigImage('https://http2.mlstatic.com/D_NQ_NP_1X_111-222-0-V.webp?x=1'),
-   'https://http2.mlstatic.com/D_NQ_NP_3X_111-222-0-O.webp', '去查询串 + 1X 升级');
+// --- 大图归一化（-F 才是最大尺寸；实测 -R=1.2KB/-O=20KB/-F=61KB）---
+eq(L.bigImage('https://http2.mlstatic.com/D_Q_NP_669439-CBT115748582559_082026-R-50pzs-remaches.webp'),
+   'https://http2.mlstatic.com/D_NQ_NP_669439-CBT115748582559_082026-F-50pzs-remaches.webp',
+   '缩略图 -R 升为 -F 且去掉 D_Q 前缀');
+eq(L.bigImage('https://http2.mlstatic.com/D_NQ_NP_2X_620101-CBT120698361735_112026-F-50pzs.webp'),
+   'https://http2.mlstatic.com/D_NQ_NP_620101-CBT120698361735_112026-F-50pzs.webp',
+   '去掉 2X 前缀、保留 -F 与 slug');
+eq(L.bigImage('https://http2.mlstatic.com/D_NQ_NP_620101-CBT120698361735_112026-O-50pzs.webp?x=1'),
+   'https://http2.mlstatic.com/D_NQ_NP_620101-CBT120698361735_112026-F-50pzs.webp',
+   '-O 升 -F 且去查询串');
 
-// --- 资产ID去重（这是"不要重复提取图片"的核心） ---
-const a1 = L.assetKey('https://x/D_NQ_NP_3X_974063-MLM3266931853_092024-O.jpg');
-const a2 = L.assetKey('https://x/D_NQ_NP_1X_974063-MLM3266931853_092024-I.jpg');
-eq(a1, a2, '同资产不同尺寸应同 key');
-eq(a1, '974063-MLM3266931853', '资产 key 取值');
-const b1 = L.assetKey('https://x/D_NQ_NP_3X_801870-MLM3266931853_092024-O.jpg');
-if (a1 !== b1) ok++; else { bad++; console.log('FAIL: 不同角度不应同 key'); }
+// --- 资产ID去重（"不要重复提取图片"的核心）---
+const r = 'https://http2.mlstatic.com/D_Q_NP_669439-CBT115748582559_082026-R-x.webp';
+const f = 'https://http2.mlstatic.com/D_NQ_NP_2X_669439-CBT115748582559_082026-F-x.webp';
+const o = 'https://http2.mlstatic.com/D_NQ_NP_669439-CBT115748582559_082026-O-x.webp';
+eq(L.assetKey(r), L.assetKey(f), '同一张图的 -R/-F/-O 变体应同 key');
+eq(L.assetKey(r), L.assetKey(o), '同一张图的 -O 变体应同 key');
+eq(L.assetKey(r), '669439-CBT115748582559_082026', '资产 key 取值');
+const other = L.assetKey('https://http2.mlstatic.com/D_NQ_NP_2X_620101-CBT120698361735_112026-F-x.webp');
+if (other === '620101-CBT120698361735_112026' && other !== L.assetKey(r)) ok++;
+else { bad++; console.log('FAIL: 不同图不应同 key', other); }
+const oldFmt = L.assetKey('https://x/D_NQ_NP_3X_974063-MLM3266931853_092024-O.jpg');
+eq(oldFmt, '974063-MLM3266931853_092024', '旧格式 -ML 前缀也能取到');
 
 // --- 质量分：缩略图/描述图应被淘汰 ---
 const score = L.imageScore;

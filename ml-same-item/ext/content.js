@@ -58,30 +58,33 @@
   }
 
   function collectImages() {
-    var seen = {}, out = [];
+    var byKey = {}, order = [];
 
+    // pri: 3=主图册元素(带真实尺寸) 2=JSON-LD 1=og:image
+    // 同一资产出现多次时保留"尺寸更大/来源更可信"的那份，绝不让 70px 缩略图占位
     function add(rawUrl, el, fromJsonLd) {
       var url = L.bigImage(rawUrl);
       if (!url || !/^https?:/i.test(url)) return;
-      if (/\.gif$|sprite|logo|icon|placeholder/i.test(url)) return;
+      if (/\.gif$|sprite|logo|icon|placeholder|data:image/i.test(url)) return;
       if (/video|\.mp4/i.test(url)) return;
       var key = L.assetKey(url);
-      if (!key || seen[key]) return;             // 同一个图资产只留一张
-      seen[key] = 1;
+      if (!key) return;
       var w = 0, h = 0;
       if (el && el.naturalWidth) { w = el.naturalWidth; h = el.naturalHeight; }
       if (!w || !h) { w = el ? (el.width || 0) : 0; h = el ? (el.height || 0) : 0; }
-      // 缩略图元素加载的是小图，但 URL 已升为大图 —— 按大图算尺寸，否则会被质量分全部淘汰
-      if (url !== rawUrl && (w < 300 || !w)) { w = 1200; h = 1200; }
-      if (fromJsonLd && (!w || w < 300)) { w = 1000; h = 1000; }
-      out.push({
-        url: url,
-        assetKey: key,
-        w: w, h: h,
+      if (!el && fromJsonLd) { w = 1000; h = 1000; }
+      var pri = el ? 3 : (fromJsonLd ? 2 : 1);
+      var rec = {
+        url: url, assetKey: key, w: w, h: h,
         inGallery: !!fromJsonLd || inEl(el, GAL_SEL),
         inDescription: inEl(el, DESC_SEL),
-        src: el ? (el.tagName || '').toLowerCase() : 'jsonld'
-      });
+        src: el ? (el.tagName || '').toLowerCase() : 'jsonld',
+        pri: pri
+      };
+      var prev = byKey[key];
+      if (!prev) { byKey[key] = rec; order.push(key); return; }
+      var better = (pri > prev.pri) || (pri === prev.pri && (w || 0) > (prev.w || 0));
+      if (better) byKey[key] = rec;
     }
 
     // 1) 主图册容器内的图（优先，取 data-zoom-image 大图）
@@ -94,7 +97,7 @@
         el.getAttribute('data-src') || el.currentSrc || el.src, el, false);
     }
 
-    // 2) JSON-LD 里的 image（通常是官方主图全集）
+    // 2) JSON-LD 里的 image（补主图册没加载到的资产，不覆盖已有大图）
     var p = jsonLdProduct();
     if (p && p.image) {
       var imgs = Array.isArray(p.image) ? p.image : [p.image];
@@ -106,8 +109,9 @@
 
     // 3) og:image 兜底
     var og = document.querySelector('meta[property="og:image"]');
-    if (og) add(og.getAttribute('content'), null, true);
+    if (og) add(og.getAttribute('content'), null, false);
 
+    var out = order.map(function (k) { return byKey[k]; });
     // 打分排序 + 过滤缩略图（除非一张都没有）
     var scored = out.map(function (x) {
       x.score = L.imageScore(x);
@@ -116,7 +120,38 @@
     var good = scored.filter(function (x) { return x.score > 0; });
     if (!good.length) good = scored;
     good.sort(function (a, b) { return b.score - a.score; });
-    return good.slice(0, 10);
+    return good.slice(0, 12);
+  }
+
+  /* ---------------- 配送方式（FULL 本土 / 跨境） ---------------- */
+  // 实测：FULL 商品在 .ui-pdp-container__row--fulfillment-info 里写 "Almacenado y enviado por Full"
+  // 跨境在配送区写 "Internacional"；注意分类导航里也有 Internacional 字样，所以只能取配送/购买区文本
+  function shippingInfo() {
+    var zone = [];
+    var sels = [
+      '[class*="fulfillment-info"]',
+      '.ui-pdp-container__row--shipping-section',
+      '.ui-pdp-container__row--shipping-chunk',
+      '.xprod-lib-shipping-section',
+      '[data-testid="shipping-summary"]',
+      '.ui-pdp-buybox'
+    ];
+    for (var i = 0; i < sels.length; i++) {
+      var nodes = document.querySelectorAll(sels[i]);
+      for (var k = 0; k < nodes.length && k < 2; k++) {
+        var t = (nodes[k].innerText || '').replace(/\s+/g, ' ').trim();
+        if (t && t.length < 400) zone.push(t);
+      }
+    }
+    var text = zone.join(' | ').slice(0, 900);
+    var isFull = /almacenado y enviado por full|enviado por full|env[ií]o full|\bfull\b/i.test(text);
+    var isCross = /internacional|enviado desde el extranjero|importad[oa]s?\b/i.test(text);
+    var kind;
+    if (isCross) kind = '跨境(国际)';
+    else if (isFull) kind = 'FULL本土';
+    else if (!text) kind = '未知(页面无购买区)';   // 商品下架/未完整渲染，不能瞎猜成本土
+    else kind = '未知';
+    return { text: text, isFull: isFull && !isCross, isCross: isCross, kind: kind };
   }
 
   /* ---------------- 主抽取 ---------------- */
@@ -129,28 +164,39 @@
     var title = firstText(['h1.ui-pdp-title', '.ui-pdp-title', '[data-testid="product-title"]', 'h1']) ||
       (p && p.name) || document.title.replace(/\s*\|.*$/, '');
 
-    var price = num(firstText([
-      '.ui-pdp-price .andes-money-amount__fraction',
-      '.ui-pdp-price__second-line .andes-money-amount__fraction',
-      '[data-testid="price-part"] .andes-money-amount__fraction',
-      '.andes-money-amount__fraction'
-    ]));
-    if (!price && p && p.offers) {
-      var o = Array.isArray(p.offers) ? p.offers[0] : p.offers;
-      if (o && o.price) price = Number(o.price);
+    // 价格：必须取"正在卖的价格"，不能取划线原价
+    // 实测同款页：划线原价 306 / 实际售价 278.11，优先用 JSON-LD 的 offers.price
+    var price = null, pOffer = p && p.offers ? (Array.isArray(p.offers) ? p.offers[0] : p.offers) : null;
+    if (pOffer) {
+      var pv = Number(pOffer.price != null ? pOffer.price : pOffer.lowPrice);
+      if (pv > 0) price = pv;
+    }
+    if (price == null) {
+      var fracs = document.querySelectorAll('.andes-money-amount__fraction');
+      for (var fi = 0; fi < fracs.length; fi++) {
+        var fe = fracs[fi];
+        if (fe.closest('.andes-money-amount--previous, [class*="previous"], s, del')) continue;  // 划线原价跳过
+        var fv = num(fe.textContent);
+        if (fv) { price = fv; break; }
+      }
     }
 
-    var seller = firstText([
-      '.ui-pdp-seller__link-trigger-button',
-      '.ui-pdp-seller__header__title',
-      '[data-testid="seller-name"]',
-      '.ui-box-component__title'
-    ]);
+    // 卖家：新版 PDP 结构为 "Vendido por <名字> MercadoLíder | +N ventas"
+    var seller = '';
+    var sellerNodes = document.querySelectorAll('[class*="seller"]');
+    for (var si = 0; si < sellerNodes.length; si++) {
+      var st = (sellerNodes[si].innerText || '').replace(/\s+/g, ' ').trim();
+      var sm = st.match(/Vendido por\s*(.+?)\s*(?:MercadoL[ií]der|Seguir|\||\+?\d+\s*ventas|$)/i);
+      if (sm && sm[1] && sm[1].length < 60) { seller = sm[1].trim(); break; }
+    }
+    if (!seller) {
+      seller = firstText([
+        '.ui-pdp-seller__link-trigger-button', '.ui-pdp-seller__header__title',
+        '[data-testid="seller-name"]'
+      ]);
+    }
 
-    var shipBox = firstText(['.ui-pdp-shipping', '[data-testid="shipping-summary"]', '.ui-pdp-media__body', '.ui-pdp-buybox']);
-    var isFull = /FULL/i.test(shipBox);
-    var isCrossBorder = /internacional|enviado desde el extranjero|importad/i.test(shipBox);
-    var shippingKind = isCrossBorder ? '跨境(国际)' : (isFull ? 'FULL本土' : '未知');
+    var ship = shippingInfo();
 
     var images = collectImages();
     return {
@@ -160,8 +206,10 @@
       title: title,
       price: price,
       seller: seller,
-      shippingKind: shippingKind,
-      isFull: isFull && !isCrossBorder,
+      shippingKind: ship.kind,
+      shippingText: ship.text,
+      isFull: ship.isFull,
+      isCrossBorder: ship.isCross,
       images: images,
       rep: images.length ? images[0].url : null,
       ts: Date.now()
@@ -179,8 +227,50 @@
       h.shadowRoot.innerHTML = '<style>' + CSS + '</style><div class="wrap"></div>';
       var head = h.shadowRoot.querySelector('.wrap');
       head.addEventListener('click', onClick);
+      h.shadowRoot.addEventListener('mousedown', startDrag);
+      applyPos();
     }
     return h;
+  }
+
+  /* 浮层可拖动，位置记在 localStorage —— 默认压住右侧购买区，用户拖走后下次保持 */
+  var pos = null;
+  try { pos = JSON.parse(localStorage.getItem('mlx_pos') || 'null'); } catch (e) { pos = null; }
+
+  function applyPos() {
+    var h = document.getElementById(HOST_ID);
+    if (!h || !h.shadowRoot) return;
+    var w = h.shadowRoot.querySelector('.wrap');
+    if (!w || !pos || pos.left == null) return;
+    w.style.left = Math.max(0, Math.min(window.innerWidth - 120, pos.left)) + 'px';
+    w.style.top = Math.max(0, Math.min(window.innerHeight - 60, pos.top)) + 'px';
+    w.style.right = 'auto';
+  }
+
+  function startDrag(ev) {
+    var h = document.getElementById(HOST_ID);
+    if (!h || !h.shadowRoot) return;
+    var w = h.shadowRoot.querySelector('.wrap');
+    var t = ev.target;
+    if (!w || !t || !t.closest) return;
+    if (!t.closest('.hd') || t.closest('button')) return;
+    var r = w.getBoundingClientRect();
+    var ox = ev.clientX - r.left, oy = ev.clientY - r.top;
+    function mv(e) {
+      w.style.left = Math.max(0, Math.min(window.innerWidth - 120, e.clientX - ox)) + 'px';
+      w.style.top = Math.max(0, Math.min(window.innerHeight - 60, e.clientY - oy)) + 'px';
+      w.style.right = 'auto';
+    }
+    function up() {
+      document.removeEventListener('mousemove', mv);
+      document.removeEventListener('mouseup', up);
+      var rr = w.getBoundingClientRect();
+      pos = { left: Math.round(rr.left), top: Math.round(rr.top) };
+      try { localStorage.setItem('mlx_pos', JSON.stringify(pos)); } catch (e) { }
+    }
+    document.addEventListener('mousemove', mv);
+    document.addEventListener('mouseup', up);
+    ev.preventDefault();
   }
 
   function esc(s) {
@@ -225,7 +315,8 @@
         '<div class="row"><span class="k">判定</span><span class="v">' + badge +
           (v.stage2 && v.stage2.matched ? '<span class="mini"> 距 ' + v.stage2.matched.distance + '/64 · ' + esc(v.stage2.matched.itemId || '') + '</span>' : '') +
         '</span></div>' +
-        '<div class="sec"><span class="k">产品图（' + (it.images || []).length + ' 张去重后）</span></div>' +
+        '<div class="sec"><span class="k">产品图 ' + (it.images || []).length + ' 张去重后' +
+          ((it.images || []).length > 6 ? '（显示前 6）' : '') + '</span></div>' +
         '<div class="thumbs">' + (imgs || '<div class="empty">未取到主图</div>') + '</div>' +
         '<div class="acts">' +
           '<button class="btn primary" data-act="save"' + (state.saved || dupSku ? ' disabled' : '') + '>' +
@@ -244,7 +335,7 @@
     '.wrap{position:fixed;top:90px;right:14px;width:352px;z-index:2147483000;',
     'font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1b2330;',
     'background:#fff;border:1px solid #d8dee9;border-radius:12px;box-shadow:0 8px 28px rgba(15,23,42,.18);overflow:hidden}',
-    '.hd{display:flex;align-items:center;gap:6px;padding:9px 10px;background:#f6f8fb;border-bottom:1px solid #e6ebf2}',
+    '.hd{display:flex;align-items:center;gap:6px;padding:9px 10px;background:#f6f8fb;border-bottom:1px solid #e6ebf2;cursor:move;user-select:none}',
     '.hd b{font-size:13px}',
     '.grow{flex:1}',
     '.dot{width:8px;height:8px;border-radius:50%;display:inline-block}',

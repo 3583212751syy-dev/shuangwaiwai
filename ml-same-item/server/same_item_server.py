@@ -22,13 +22,14 @@ import sys
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 import numpy as np
 from PIL import Image
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 项目根，非 server/ 目录
 DATA = os.path.join(ROOT, "data")
 IMGDIR = os.path.join(DATA, "images")
 ITEMS = os.path.join(DATA, "items.jsonl")
@@ -39,6 +40,7 @@ DUP_THRESHOLD = 8     # 汉明距离 <= 8/64 判为同一产品
 WEAK_THRESHOLD = 14   # 8 < d <= 14 提示复核，不算重复
 
 _lock = threading.Lock()
+_hash_cache = {}   # rep图片URL -> dhash，避免每次开页都重下同一张图（实测单图 ~3.6s）
 _items = []       # list[dict]
 _hashes = []      # list[(itemId, hexhash)]
 
@@ -145,13 +147,18 @@ def fetch_image(url, timeout=20):
 
 
 def asset_key(url):
-    m = re.search(r"(\d{3,}-ML[A-Z]{0,2}\d+)", url or "", re.I)
+    u = url or ""
+    # 与 ext/lib.js 保持同一口径：620101-CBT120698361735_112026（不含 -R/-F/-O 尺寸尾缀）
+    m = re.search(r"(\d{3,}-[A-Z]{2,6}\d{5,}_\d{4,6})", u, re.I)
     if m:
         return m.group(1).upper()
-    m = re.search(r"D_NQ_NP_[0-9A-Z]+_([\w-]+)\.(?:jpg|jpeg|png|webp)", url or "", re.I)
+    m = re.search(r"(\d{3,}-ML[A-Z]{0,2}\d+)", u, re.I)
     if m:
         return m.group(1).upper()
-    return (url or "").split("/")[-1][:60]
+    m = re.search(r"D_N[QO]_NP_[0-9A-Z]+_([\w-]+)\.(?:jpg|jpeg|png|webp)", u, re.I)
+    if m:
+        return m.group(1).upper()
+    return u.split("/")[-1][:60]
 
 
 # ---------------- 业务 ----------------
@@ -175,12 +182,16 @@ def do_check(payload):
 
     if not rep:
         return res
-    try:
-        raw = fetch_image(rep)
-        h = dhash_hex(raw)
-    except Exception as e:
-        res["stage2"]["error"] = "取图失败: %s" % e
-        return res
+    if rep in _hash_cache:
+        h = _hash_cache[rep]
+    else:
+        try:
+            raw = fetch_image(rep)
+            h = dhash_hex(raw)
+            _hash_cache[rep] = h
+        except Exception as e:
+            res["stage2"]["error"] = "取图失败: %s" % e
+            return res
 
     best = None
     for iid, hh in _hashes:
@@ -222,24 +233,38 @@ def do_item(payload):
     outdir = os.path.join(IMGDIR, item_id)
     os.makedirs(outdir, exist_ok=True)
 
-    cands = [payload.get("repImage")] + [x.get("url") for x in (payload.get("images") or [])]
-    seen, saved, hashes = set(), 0, []
-    for u in cands:
+    cands = []
+    seen = set()
+    for u in [payload.get("repImage")] + [x.get("url") for x in (payload.get("images") or [])]:
         if not u:
             continue
         k = asset_key(u)
         if k in seen:
             continue
         seen.add(k)
+        cands.append((k, u))
+
+    # 并发下载，避免 5 张图串行等待把面板卡在"收录中…"
+    def _dl(ku):
         try:
-            raw = fetch_image(u)
+            return fetch_image(ku[1], timeout=12)
         except Exception:
-            continue
+            return None
+
+    raws = []
+    if cands:
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            raws = list(ex.map(_dl, cands))
+
+    saved, hashes = 0, []
+    for (k, _u), raw in zip(cands, raws):
         if not raw:
             continue
         if saved == 0:
             try:
-                hashes.append(dhash_hex(raw))
+                hv = dhash_hex(raw)
+                hashes.append(hv)
+                _hash_cache[_u] = hv
             except Exception:
                 pass
         ext = ".jpg"

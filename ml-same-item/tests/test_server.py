@@ -54,6 +54,16 @@ def check(cond, msg):
         print("FAIL:", msg)
 
 
+# 0) 图片资产ID口径必须与 ext/lib.js 一致，否则 -R 缩略图与 -F 大图会被当成两张
+B = "https://http2.mlstatic.com/"
+_kr = srv.asset_key(B + "D_Q_NP_669439-CBT115748582559_082026-R-x.webp")
+_kf = srv.asset_key(B + "D_NQ_NP_2X_669439-CBT115748582559_082026-F-x.webp")
+check(_kr == _kf, "同一图的 -R/-F 变体应同 key: %s vs %s" % (_kr, _kf))
+check(_kr == "669439-CBT115748582559_082026", "资产 key 取值: %s" % _kr)
+check(srv.asset_key(B + "D_NQ_NP_2X_620101-CBT120698361735_112026-F-x.webp") != _kr, "不同图应不同 key")
+check(srv.asset_key(B + "D_NQ_NP_3X_974063-MLM3266931853_092024-O.jpg") == "974063-MLM3266931853_092024",
+      "旧格式 -ML 前缀也要取到")
+
 # 1) 新商品：不重复
 r = srv.do_check({"itemId": "MLM100000001", "title": "Remache tuerca acero M6", "repImage": "img://a"})
 check(r["stage1"]["duplicate"] is False and r["stage2"]["duplicate"] is False, "新商品应判为新")

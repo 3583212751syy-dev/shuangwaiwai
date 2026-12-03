@@ -39,3 +39,4 @@ mlm_daily/config.yaml
 # 同款识别插件运行时数据（商品图/指纹，不入库）
 ml-same-item/data/
 ml-same-item/**/__pycache__/
+ml-same-item/**/data/

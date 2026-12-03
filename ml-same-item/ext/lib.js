@@ -29,23 +29,26 @@
   }
 
   /* ---------- 图片归一化 / 去重 ---------- */
-  // 统一取最大尺寸：_1X_/_2X_ -> _3X_，-I/-V/-S/-W/-Q -> -O
+  // 统一取最大尺寸：前缀 D_Q_NP_/_1X_/_2X_ -> D_NQ_NP_，尺寸尾缀 -R/-I/-V/-S/-W/-Q -> -F
+  // 实测：同一图的 -R 仅 1.2KB(70px)、-O 20KB、-F 61KB，故 -F 才是最清晰版本
   function bigImage(u) {
     if (!u) return u;
     var s = String(u).trim().split('?')[0];
-    s = s.replace('/D_NQ_NP_1X_', '/D_NQ_NP_3X_')
-         .replace('/D_NQ_NP_2X_', '/D_NQ_NP_3X_');
-    s = s.replace(/-[IVSWQT]\.(jpg|jpeg|png|webp)$/i, '-O.$1');
+    s = s.replace(/\/(D_[A-Z][A-Z]?_NP)_(?:[0-9]X_)?/i, '/D_NQ_NP_');
+    s = s.replace(/-[RIVSWQTO](-[^/]*)?\.(jpg|jpeg|png|webp)$/i, '-F$1.$2');
     return s;
   }
 
-  // 图片资产 ID：974063-MLM3266931853（前导哈希+商品ID 才唯一；-F/-I/-O 是尺寸变体，_092024 是上传批次）
+  // 图片资产 ID：620101-CBT120698361735_112026（前导哈希+商品号+上传批次=唯一图）
+  // -R/-F/-O/-I 只是同一张图的尺寸变体，必须合并成一个 key，否则会重复提取同一张图
   function assetKey(u) {
     if (!u) return null;
     var s = String(u);
-    var m = s.match(/(\d{3,}-ML[A-Z]{0,2}\d+)/i);
+    var m = s.match(/(\d{3,}-[A-Z]{2,6}\d{5,}_\d{4,6})/i);
     if (m) return m[1].toUpperCase();
-    m = s.match(/D_NQ_NP_[0-9A-Z]+_([\w-]+)\.(?:jpg|jpeg|png|webp)/i);
+    m = s.match(/(\d{3,}-ML[A-Z]{0,2}\d+)/i);
+    if (m) return m[1].toUpperCase();
+    m = s.match(/D_N[QO]_NP_[0-9A-Z]+_([\w-]+)\.(?:jpg|jpeg|png|webp)/i);
     if (m) return m[1].toUpperCase();
     return s.split('/').pop().toLowerCase();
   }

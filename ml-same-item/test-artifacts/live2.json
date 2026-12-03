@@ -1,0 +1,82 @@
+{
+  "probe": {
+    "panel": true,
+    "serviceDot": "green",
+    "statusLine": "",
+    "rows": {
+      "商品ID": "MLM5566404698",
+      "标题": "Kit De Herramientas Para Tuercas De Remache, 175 Piezas, Com",
+      "价格": "MX$769.08",
+      "卖家": "Ajazz Shop",
+      "判定": "新品"
+    },
+    "srcs": [
+      "https://http2.mlstatic.com/D_NQ_NP_688973-MLA119339598561_102026-F.jpg",
+      "https://http2.mlstatic.com/D_NQ_NP_617665-CBT112529652100_062026-F-kit-de-herramientas-para-tuercas-de-remache-175-piezas-com.webp",
+      "https://http2.mlstatic.com/D_NQ_NP_859045-CBT112529652090_062026-F-kit-de-herramientas-para-tuercas-de-remache-175-piezas-com.webp",
+      "https://http2.mlstatic.com/D_NQ_NP_857214-CBT112529652102_062026-F-kit-de-herramientas-para-tuercas-de-remache-175-piezas-com.webp",
+      "https://http2.mlstatic.com/D_NQ_NP_936716-CBT112529652088_062026-F-kit-de-herramientas-para-tuercas-de-remache-175-piezas-com.webp",
+      "https://http2.mlstatic.com/D_NQ_NP_778503-CBT112529652092_062026-F-kit-de-herramientas-para-tuercas-de-remache-175-piezas-com.webp"
+    ],
+    "assetKeys": [
+      "688973-MLA119339598561_102026",
+      "617665-CBT112529652100_062026",
+      "859045-CBT112529652090_062026",
+      "857214-CBT112529652102_062026",
+      "936716-CBT112529652088_062026",
+      "778503-CBT112529652092_062026"
+    ],
+    "thumbLabel": "产品图 9 张去重后（显示前 6）",
+    "shipTag": "FULL本土",
+    "ldPrice": 769.08,
+    "ldName": "Kit De Herramientas Para Tuercas De Remache, 175 Piezas, Com",
+    "h1": "Kit De Herramientas Para Tuercas De Remache, 175 Piezas, Com",
+    "urlItemId": "MLM-5566404698",
+    "pageHasFull": false
+  },
+  "afterSave": {
+    "msg": "已收录：MLM5566404698 · 存图 5 张",
+    "btnText": "已收录"
+  },
+  "saved": {
+    "itemId": "MLM5566404698",
+    "title": "Kit De Herramientas Para Tuercas De Remache, 175 Piezas, Com",
+    "url": "https://articulo.mercadolibre.com.mx/MLM-5566404698-kit-de-herramientas-para-tuercas-de-remache-175-piezas-com-_JM",
+    "price": 769.08,
+    "seller": "Ajazz Shop",
+    "shippingKind": "FULL本土",
+    "pageType": "item",
+    "repImage": "https://http2.mlstatic.com/D_NQ_NP_688973-MLA119339598561_102026-F.jpg",
+    "images": 5,
+    "dir": "D:\\ai-tools\\ml-same-item\\data\\images\\MLM5566404698",
+    "hashes": [
+      "b664d85b72303c8f"
+    ],
+    "ts": 1796261555,
+    "iso": "2026-12-03 09:32:35"
+  },
+  "second": {
+    "badge": "重复·已识别过",
+    "msg": "该 SKU 已识别过，本次不重复收录",
+    "saveDisabled": true
+  },
+  "svc": {
+    "stage1": {
+      "duplicate": false,
+      "matched": null
+    },
+    "stage2": {
+      "duplicate": true,
+      "weak": false,
+      "matched": {
+        "itemId": "MLM5566404698",
+        "title": "Kit De Herramientas Para Tuercas De Remache, 175 Piezas, Com",
+        "url": "https://articulo.mercadolibre.com.mx/MLM-5566404698-kit-de-herramientas-para-tuercas-de-remache-175-piezas-com-_JM"
+      },
+      "distance": 0,
+      "threshold": 8,
+      "hash": "b664d85b72303c8f"
+    }
+  },
+  "errs": []
+}
