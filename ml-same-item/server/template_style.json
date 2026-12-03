@@ -1,0 +1,1527 @@
+{
+ "widths": {
+  "A": 9.0,
+  "C": 7.62,
+  "D": 4.5,
+  "E": 9.0,
+  "G": 5.12,
+  "H": 9.0,
+  "S": 10.25,
+  "T": 9.0,
+  "X": 9.12,
+  "Y": 9.38,
+  "Z": 9.0,
+  "AD": 22.25,
+  "AE": 9.0,
+  "AF": 10.62,
+  "AG": 9.0,
+  "AH": 9.0,
+  "AI": 9.0,
+  "AM": 7.12,
+  "AP": 9.0
+ },
+ "header": {
+  "A": {
+   "v": "日期",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "B": {
+   "v": "类目",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "C": {
+   "v": "海运/空运",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "D": {
+   "v": "小组",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "E": {
+   "v": "开发员",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "F": {
+   "v": "同行SKU",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "G": {
+   "v": "sku",
+   "fill": "FFFEFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "H": {
+   "v": "产品中文名称",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "I": {
+   "v": "材质",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "J": {
+   "v": "用途",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "K": {
+   "v": "同行链接",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "L": {
+   "v": "采购链接",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "M": {
+   "v": "出售单个产品件数（规格）",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "N": {
+   "v": "长(CM)",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "O": {
+   "v": "宽(CM)",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "P": {
+   "v": "高(CM)",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "Q": {
+   "v": "出售产品体积（CM)小于2000",
+   "fill": "FFFFC000",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "R": {
+   "v": "出售产品重量（kg）",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "S": {
+   "v": "海运价格（人民币)",
+   "fill": "FFFFC000",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "T": {
+   "v": "空运价格（人民币)",
+   "fill": "FFFFC000",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "U": {
+   "v": "预计采购价（人民币）",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "V": {
+   "v": "墨西哥销售价格（比索）",
+   "fill": "FFFEFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "W": {
+   "v": "平台佣金+税金",
+   "fill": "FFFFC000",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "X": {
+   "v": "不足299补35比索",
+   "fill": "FFFFC000",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "Y": {
+   "v": "销售费（比索）",
+   "fill": "FFFFC000",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "Z": {
+   "v": "空运毛利 人民币",
+   "fill": "FFFFC000",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AA": {
+   "v": "空运毛利率",
+   "fill": "FFFFC000",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AB": {
+   "v": "海运毛利 人民币",
+   "fill": "FF00B14D",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AC": {
+   "v": "海运毛利率大于15%",
+   "fill": "FFF2C150",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AD": {
+   "v": "预估投产比\n400比索以下投产比大于0.8才做，400比索以上0.6以上才做",
+   "fill": "FFED7D33",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AE": {
+   "v": "备注",
+   "fill": "FF00B050",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AF": {
+   "v": "SKU编码",
+   "fill": "FFFFFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AG": {
+   "v": "涉及某品牌或适用于某品牌",
+   "fill": "FFFEFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "left",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AH": {
+   "v": "阿里商家价格截图",
+   "fill": null,
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AI": {
+   "v": "产品图",
+   "fill": "FF00B14D",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AJ": {
+   "v": "采购详情图",
+   "fill": "FF00B14D",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AK": {
+   "v": null,
+   "fill": "FF00B14D",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AL": {
+   "v": "包装备注",
+   "fill": "FF00B14D",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AM": {
+   "v": "采购审核备注",
+   "fill": "FF00B14D",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AN": {
+   "v": "采购建议",
+   "fill": "FF00B14D",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AO": {
+   "v": "确认通过时间-人事填写",
+   "fill": "FF00B14D",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AP": {
+   "v": "配重比-超300算重货",
+   "fill": "FFFEFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    null,
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AQ": {
+   "v": "是否算重货",
+   "fill": "FFFEFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AR": {
+   "v": "类目/西班牙",
+   "fill": "FFFEFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AS": {
+   "v": "类目/中文名",
+   "fill": "FFFEFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AT": {
+   "v": "进FULL店铺",
+   "fill": "FFFEFF00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  }
+ },
+ "r1_4": {
+  "A1": {
+   "v": "海运或空运的毛利要高于15%",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false
+  },
+  "A2": {
+   "v": "体积2000以上配重比不得超300/1公斤以上配重比不要超过300",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false
+  },
+  "A3": {
+   "v": "预估投产比：400比索以下投产比大于0.8才做，400比索以上0.6以上才做",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false
+  },
+  "A4": {
+   "v": "大致禁选类目：烟草类、武器类、成人类、侵权、仿牌、医疗类、美妆护肤类、带磁、液体、含镜片的眼镜/太阳镜、货币类-详见禁选名单",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false
+  },
+  "Y4": {
+   "v": 0.03,
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false
+  },
+  "Z4": {
+   "v": 0.34,
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false
+  },
+  "AA4": {
+   "v": 0.34,
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false
+  },
+  "AB4": {
+   "v": 0.34,
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false
+  },
+  "AC4": {
+   "v": 0.34,
+   "font": "微软雅黑",
+   "size": 11.0,
+   "bold": false
+  }
+ },
+ "row5": {
+  "A": null,
+  "B": null,
+  "C": "不填",
+  "D": "不填",
+  "E": "必填",
+  "F": "必填",
+  "G": "不填",
+  "H": "必填",
+  "I": "必填",
+  "J": "必填",
+  "K": "必填",
+  "L": "必填",
+  "M": "必填",
+  "N": "必填",
+  "O": "必填",
+  "P": "必填",
+  "Q": "公式不动",
+  "R": "必填",
+  "S": 4500,
+  "T": 107,
+  "U": "必填",
+  "V": "必填",
+  "W": "必填",
+  "X": "公式不动",
+  "Y": "公式不动",
+  "Z": "公式不动",
+  "AA": "公式不动",
+  "AB": "公式不动",
+  "AC": "公式不动",
+  "AD": "公式不动",
+  "AE": "必填",
+  "AF": "不填",
+  "AG": "必填",
+  "AH": "必填",
+  "AI": "必填",
+  "AJ": "必填",
+  "AK": null,
+  "AL": "必填",
+  "AM": "不填",
+  "AN": "不填",
+  "AO": "不填",
+  "AP": "公式不动",
+  "AQ": "公式不动",
+  "AR": "必填",
+  "AS": "必填",
+  "AT": "必填"
+ },
+ "data": {
+  "A": {
+   "v": null,
+   "numfmt": "mm-dd-yy",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "B": {
+   "v": "Construcción",
+   "numfmt": "General",
+   "font": "Arial",
+   "size": 10.5,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    null,
+    null,
+    null,
+    null
+   ]
+  },
+  "C": {
+   "v": "建设",
+   "numfmt": "@",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    null,
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "E": {
+   "v": "宋宇烨",
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "F": {
+   "v": "MLM3266931853",
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "H": {
+   "v": "拉铆螺母套装",
+   "numfmt": "General",
+   "font": "宋体",
+   "size": 13.5,
+   "align": [
+    null,
+    "center",
+    true
+   ],
+   "border": [
+    null,
+    null,
+    null,
+    null
+   ]
+  },
+  "I": {
+   "v": "普碳钢",
+   "numfmt": "General",
+   "font": "Segoe UI",
+   "size": 10.5,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    null,
+    null,
+    null,
+    null
+   ]
+  },
+  "J": {
+   "v": "拉铆螺母套装",
+   "numfmt": "General",
+   "font": "宋体",
+   "size": 13.5,
+   "align": [
+    null,
+    "center",
+    true
+   ],
+   "border": [
+    null,
+    null,
+    null,
+    null
+   ]
+  },
+  "M": {
+   "v": 1,
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "N": {
+   "v": 14,
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "O": {
+   "v": 10,
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "P": {
+   "v": 3.3,
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "Q": {
+   "v": "=N7*O7*P7",
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "R": {
+   "v": 0.41,
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "S": {
+   "v": "=Q7/1000000*$S$5",
+   "numfmt": "0.00_);[Red]\\(0.00\\)",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "T": {
+   "v": "=R7*$T$5",
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "U": {
+   "v": 16.8,
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "V": {
+   "v": 218,
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "W": {
+   "v": 0.16,
+   "numfmt": "0%",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "X": {
+   "v": "=IF(V7<299,35,IF(R7>=68,\"超重\",IF(R7>=60,578,IF(R7>=50,473,IF(R7>=40,384.5,IF(R7>=30,277.5,IF(R7>=20,261,IF(R7>=15,206.5,IF(R7>=12,181,IF(R7>=9,160.5,IF(R7>=7,146.5,IF(R7>=5,132.5,IF(R7>=3,114,IF(R7>=2,108,IF(R7>=1,97.5,85)))))))))))))))",
+   "numfmt": "\\$#,##0.00_);\\(\\$#,##0.00\\)",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "Y": {
+   "v": "=(V7*(W7+9.06%))+(X7+(V7-((V7*(W7+9.06%))+X7))*$Y$4)",
+   "numfmt": "\\$#,##0.00_);\\(\\$#,##0.00\\)",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "Z": {
+   "v": "=(V7-Y7)*$Z$4-T7-U7-5-(U7+2+2+T7+R7*1.5)*0.05-R7*1.5",
+   "numfmt": "\\$0.00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AA": {
+   "v": "=Z7/(V7*$AA$4)",
+   "numfmt": "0.0%",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AB": {
+   "v": "=(V7-Y7)*$AB$4-S7-U7-5-(U7+4+S7+R7*1.5)*0.05-R7*1.5",
+   "numfmt": "\\$0.00",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AC": {
+   "v": "=AB7/(V7*$AC$4)",
+   "numfmt": "0.0%",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AD": {
+   "v": "=AB7/(U7+S7)",
+   "numfmt": "0.00_);[Red]\\(0.00\\)",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AE": {
+   "v": "一盒运费0.3元已加，免费贴标签3*4",
+   "numfmt": "\\$#,##0.00_);\\(\\$#,##0.00\\)",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "center",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AG": {
+   "v": "属性改为通用",
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    "left",
+    "center",
+    true
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AL": {
+   "v": "Pe袋",
+   "numfmt": "General",
+   "font": "Arial Unicode MS",
+   "size": 10.5,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    null,
+    null,
+    null,
+    null
+   ]
+  },
+  "AP": {
+   "v": "=R7/(Q7/1000000)",
+   "numfmt": "0",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AQ": {
+   "v": "=IF(AP7>=300,\"是\",\"否\")",
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  },
+  "AT": {
+   "v": null,
+   "numfmt": "General",
+   "font": "微软雅黑",
+   "size": 11.0,
+   "align": [
+    null,
+    "center",
+    false
+   ],
+   "border": [
+    "thin",
+    "thin",
+    "thin",
+    "thin"
+   ]
+  }
+ },
+ "formulas": {
+  "Q": "=N7*O7*P7",
+  "S": "=Q7/1000000*$S$5",
+  "T": "=R7*$T$5",
+  "X": "=IF(V7<299,35,IF(R7>=68,\"超重\",IF(R7>=60,578,IF(R7>=50,473,IF(R7>=40,384.5,IF(R7>=30,277.5,IF(R7>=20,261,IF(R7>=15,206.5,IF(R7>=12,181,IF(R7>=9,160.5,IF(R7>=7,146.5,IF(R7>=5,132.5,IF(R7>=3,114,IF(R7>=2,108,IF(R7>=1,97.5,85)))))))))))))))",
+  "Y": "=(V7*(W7+9.06%))+(X7+(V7-((V7*(W7+9.06%))+X7))*$Y$4)",
+  "Z": "=(V7-Y7)*$Z$4-T7-U7-5-(U7+2+2+T7+R7*1.5)*0.05-R7*1.5",
+  "AA": "=Z7/(V7*$AA$4)",
+  "AB": "=(V7-Y7)*$AB$4-S7-U7-5-(U7+4+S7+R7*1.5)*0.05-R7*1.5",
+  "AC": "=AB7/(V7*$AC$4)",
+  "AD": "=AB7/(U7+S7)",
+  "AP": "=R7/(Q7/1000000)",
+  "AQ": "=IF(AP7>=300,\"是\",\"否\")"
+ },
+ "consts": {
+  "Y4": 0.03,
+  "Z4": 0.34,
+  "AA4": 0.34,
+  "AB4": 0.34,
+  "AC4": 0.34,
+  "S5": 4500,
+  "T5": 107
+ },
+ "freeze": "G34"
+}

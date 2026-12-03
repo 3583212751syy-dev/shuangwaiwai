@@ -96,3 +96,30 @@ node tests/test_live_edge.mjs
 
 ### 无购买区的页面
 商品下架/缺货时页面没有价格块和 fulfillment 节点，此时配送判为「未知(页面无购买区)」，不会误报 FULL本土。
+
+## 利润分析表（按《墨西哥选品-26.11.17版》格式，插件采集结果 → 利润表）
+
+```
+python server/build_profit_sheet.py                # 生成到桌面：墨西哥选品-插件落表-MMDD.xlsx
+python server/build_profit_sheet.py --out D:/x.xlsx
+python server/build_profit_sheet.py --dry          # 只打印，不写文件
+```
+
+**为什么是副本而不是直接写主表**：主表 27MB、图片以 `DISPIMG` 存在单元格里，openpyxl 只要保存一次就丢图。
+所以脚本只**读**主表一次抽取样式（`server/template_style.json`，已固化），在新工作簿里 1:1 复原：列/表头文字/表头配色/列宽/第1-4行红线说明/12 列公式/常量 S5=4500、T5=107、Y4=0.03、Z4=AA4=AB4=AC4=0.34。
+你核完再自己合主表。
+
+**数据来源**
+| 文件 | 内容 |
+|---|---|
+| `data/items.jsonl` | 插件采集的美客多侧数据（SKU/标题/售价/卖家/FULL/图片），脚本自动产出 |
+| `data/procurement.json` | 采购侧数据（采购价/长宽高/重量/1688链接/中文名/材质），字段说明见 `procurement.example.json` |
+
+缺 `purchase/length/width/height/weight` 任一项 → 该行**不写公式**（避免 #DIV/0!），AE 备注标「待补：…」，绝不估算充数。
+数据齐全后重跑，12 列公式自动填上。
+
+**AE 备注列固定写法**：`【WorkBuddy采集】；<待补项 或 采购价临界点>；<非FULL提示>`
+- 采购价临界点 = 反解 U 上限（同时满足海运毛利率>15% 与投产比红线），拿到 1688 报价一对比就知道能不能做
+  `AB = C0 - 1.05U`，`U_max = min((C0-thr*S)/(1.05+thr), (C0-0.051V)/1.05)`，`thr = 0.8(V<400) / 0.6(V>=400)`
+
+**格式回归**：`tests/test_build_sheet.py`（43 项）逐列比对表头文字/配色/字体/对齐/边框、列宽、常量、12 个公式（仅换行号，绝对引用不动）、超链接重绑、图片来源标识。

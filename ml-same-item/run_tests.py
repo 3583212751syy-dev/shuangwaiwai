@@ -25,6 +25,7 @@ PY = pick_python()
 CASES = [
     ("利润公式（26.11.17 版黄金值）", [PY, os.path.join(HERE, "tests", "test_profit.py")]),
     ("去重服务（SKU + 底图指纹）", [PY, os.path.join(HERE, "tests", "test_server.py")]),
+    ("落表格式（按 26.11.17 模板既有列）", [PY, os.path.join(HERE, "tests", "test_build_sheet.py")]),
     ("前端解析函数", ["node", os.path.join(HERE, "tests", "test_lib.mjs")]),
 ]
 
