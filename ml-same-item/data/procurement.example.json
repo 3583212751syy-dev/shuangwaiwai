@@ -1,0 +1,39 @@
+{
+  "_说明": "采购侧数据。键=美客多 itemId。缺的字段留空即标『待补』，脚本绝不估算。把本文件复制为 data/procurement.json 后填写。",
+  "_字段": {
+    "cn_name": "产品中文名称 → H列",
+    "category_es": "西语类目 → B列 / AR列",
+    "category_cn": "中文类目 → AS列",
+    "material": "材质 → I列",
+    "usage": "用途 → J列",
+    "supplier_url": "1688采购链接 → L列（须与美客多品一模一样：OE号/外观/材质）",
+    "purchase": "1688 采购单价（50件批发价，含产地→莆田运费）→ U列，人民币",
+    "length": "单件长 cm → N列",
+    "width": "单件宽 cm → O列",
+    "height": "单件高 cm → P列",
+    "weight": "单件净重 kg → R列",
+    "pieces": "出售件数规格 → M列，默认1",
+    "pack_note": "包装备注 → AL列",
+    "brand": "涉及/适用品牌 → AG列",
+    "commission": "平台佣金+税金 → W列，默认0.16",
+    "ship_mode": "海运/空运 → C列"
+  },
+  "MLM5566404698": {
+    "cn_name": "拉铆螺母工具套装(175件)",
+    "category_es": "Herramientas",
+    "category_cn": "五金工具",
+    "material": "",
+    "usage": "拉铆螺母安装",
+    "supplier_url": "",
+    "purchase": null,
+    "length": null,
+    "width": null,
+    "height": null,
+    "weight": null,
+    "pieces": 1,
+    "pack_note": "",
+    "brand": "属性改为通用",
+    "commission": 0.16,
+    "ship_mode": "海运"
+  }
+}
