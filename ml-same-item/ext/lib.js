@@ -109,6 +109,25 @@
     return { same: shared.length > 0, shared: shared };
   }
 
+  /* ---------- 配送方式判定（可单测，不依赖 DOM） ---------- */
+  // scopeText = 主商品容器文本（用来找 FULL 原话）；zoneText = 配送区文本（用来找 Internacional）
+  // 2026-12-03 实测：新版 PDP 把 "Almacenado y enviado por Full" 挪出了 shipping-section，
+  // 只按 fulfillment-info 找会漏判成非FULL，所以两处都要看。
+  function shipJudge(scopeText, zoneText) {
+    var main = String(scopeText || '');
+    var zone = String(zoneText || '');
+    var scope = main || zone;
+    var isFull = /almacenado y enviado por full|enviado por full/i.test(scope);
+    var isCross = /enviado desde el extranjero|origen internacional|importad[oa]s?\b/i.test(scope) ||
+      /internacional/i.test(zone);
+    var kind;
+    if (isCross) kind = '跨境(国际)';
+    else if (isFull) kind = 'FULL本土';
+    else if (!main && !zone) kind = '未知(页面无购买区)';
+    else kind = '未知';
+    return { isFull: isFull && !isCross, isCross: isCross, kind: kind };
+  }
+
   /* ---------- 去重键 ---------- */
   // 同款判定键：SKU（商品ID）优先，无 ID 时退到标题型号
   function dedupeKey(itemId, title) {
@@ -126,6 +145,7 @@
     normalizeTitle: normalizeTitle,
     modelTokens: modelTokens,
     sameModel: sameModel,
+    shipJudge: shipJudge,
     dedupeKey: dedupeKey
   };
 });

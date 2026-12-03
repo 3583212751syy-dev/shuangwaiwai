@@ -124,11 +124,29 @@
   }
 
   /* ---------------- 配送方式（FULL 本土 / 跨境） ---------------- */
-  // 实测：FULL 商品在 .ui-pdp-container__row--fulfillment-info 里写 "Almacenado y enviado por Full"
-  // 跨境在配送区写 "Internacional"；注意分类导航里也有 Internacional 字样，所以只能取配送/购买区文本
+  // 实测两代页面：
+  //   旧版：.ui-pdp-container__row--fulfillment-info 内写 "Almacenado y enviado por Full"
+  //   新版（xprod-lib-*）：这句 FULL 原话挪到了「Stock disponible」那一块，不在 shipping-section 里，
+  //                        只按 fulfillment-info 找会漏判成"非FULL"（2026-12-03 实际踩到）
+  // 所以：先按类名取配送区文本，再在主商品容器里按原话短语判 FULL。
+  function mainText() {
+    // 同一选择器会命中多个节点（页头也常带同名 class），取文本最长的那个才是主容器
+    var sels = ['.ui-pdp-container', '.xprod-lib-container', '[class*="pdp-main"]', 'main'];
+    var best = '';
+    for (var i = 0; i < sels.length; i++) {
+      var nodes = document.querySelectorAll(sels[i]);
+      for (var k = 0; k < nodes.length; k++) {
+        var t = (nodes[k].innerText || '').replace(/\s+/g, ' ').trim();
+        if (t.length > best.length) best = t;
+      }
+    }
+    return best.slice(0, 6000);
+  }
+
   function shippingInfo() {
     var zone = [];
     var sels = [
+      '[class*="stock-and-full"]',   // 实测：FULL 原话在这里（.ui-pdp-stock-and-full）
       '[class*="fulfillment-info"]',
       '.ui-pdp-container__row--shipping-section',
       '.ui-pdp-container__row--shipping-chunk',
@@ -144,14 +162,9 @@
       }
     }
     var text = zone.join(' | ').slice(0, 900);
-    var isFull = /almacenado y enviado por full|enviado por full|env[ií]o full|\bfull\b/i.test(text);
-    var isCross = /internacional|enviado desde el extranjero|importad[oa]s?\b/i.test(text);
-    var kind;
-    if (isCross) kind = '跨境(国际)';
-    else if (isFull) kind = 'FULL本土';
-    else if (!text) kind = '未知(页面无购买区)';   // 商品下架/未完整渲染，不能瞎猜成本土
-    else kind = '未知';
-    return { text: text, isFull: isFull && !isCross, isCross: isCross, kind: kind };
+    var main = mainText();
+    var v = L.shipJudge(main, text);
+    return { text: text, isFull: v.isFull, isCross: v.isCross, kind: v.kind };
   }
 
   /* ---------------- 主抽取 ---------------- */

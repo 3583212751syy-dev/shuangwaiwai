@@ -68,5 +68,25 @@ eq(L.dedupeKey('MLM123', 'whatever'), 'sku:MLM123', 'ID 优先');
 if (L.dedupeKey(null, 'Bomba DG511').startsWith('ttl:')) ok++;
 else { bad++; console.log('FAIL: 无 ID 退标题键'); }
 
+// --- 配送判定（新版页面 FULL 原话在 Stock 区，不在 shipping-section）---
+const s1 = L.shipJudge('Stock disponible Almacenado y enviado por Full Cantidad: 1 unidad', 'Llega mañana Más detalles');
+eq(s1.kind, 'FULL本土', 'FULL 原话在 Stock 区也要判 FULL');
+eq(s1.isFull, true, 'isFull=true');
+
+const s2 = L.shipJudge('Envío gratis por ser tu primera compra', 'Envío gratis por ser tu primera compra');
+eq(s2.kind, '未知', '只有 Envío gratis 不能判 FULL');
+
+const s3 = L.shipJudge('Stock disponible', 'Envío internacional Internacional Llega en 15 días');
+eq(s3.kind, '跨境(国际)', '配送区 Internacional 判跨境');
+
+const s4 = L.shipJudge('Almacenado y enviado por Full', 'Internacional');
+eq(s4.kind, '跨境(国际)', '跨境优先于 FULL（同时出现时不算本土）');
+
+const s5 = L.shipJudge('', '');
+eq(s5.kind, '未知(页面无购买区)', '无购买区不能瞎猜成本土');
+
+const s6 = L.shipJudge('Almacenado y enviado por Full', '');
+eq(s6.isFull, true, '无 shipping 区但主区有 FULL 原话');
+
 console.log(`前端函数测试：${ok} 通过 / ${bad} 失败`);
 process.exit(bad ? 1 : 0);
