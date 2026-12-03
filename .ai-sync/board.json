@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "last_sync": "2026-12-03T07:05:00Z",
+  "last_sync": "2026-12-03T07:20:00.000Z",
   "last_commit": "8340308",
   "last_actor": "wokebuddy",
   "active_tasks": [],
@@ -56,6 +56,19 @@
       ],
       "completed_at": "2026-12-03T06:21:10.700Z",
       "result": "①SKU 判重并入后台自动流程（此前只在手动开面板时算，浮层/通知没比 SKU）：扫描完成立即出 skuVerdict 并落盘，浮层/桌面通知/popup 三处共用；SKU 命中最高优先级、不等模型加载秒回。②集合级判定替代一张一张零散对比：整组图（多角度+评论图）整体送底图库，结论聚合为一条：重复商品·SKU命中 > 疑似同款·命中N组 > 比对未完成·原因 > 未发现重复；没识别到 SKU 如实说，不硬说未命中。10 组探针 75 项全绿。已推送 product-image-match 提交 70faaf2。"
+    },
+    {
+      "ai_name": "wokebuddy",
+      "task": "排重插件 v2.1.0：合并 ML 同款识别（本机服务两级去重 + 统一浮窗面板）",
+      "files_changed": [
+        "edge-extension/background.js",
+        "edge-extension/content.js",
+        "edge-extension/lib-same.js",
+        "edge-extension/manifest.json",
+        "tools/probe-same-merge.mjs"
+      ],
+      "completed_at": "2026-12-03T07:20:00.000Z",
+      "result": "从本机 D:/ai-tools/ml-same-item/ext 取到另一窗口未上传的 ML 同款识别源码（lib.js 已入库为 edge-extension/lib-same.js）。本机 8799 服务两级去重（SKU 已收录 + 主图 dHash ≤8/64）并入后台自动流程，服务未连自动降级；统一 Shadow DOM 浮窗面板（识别字段+集合级结论+收录/否决）；三库合议结论优先级：内置SKU库>本机已收录>线上底图库>本机dHash。12 组探针 76 项全绿。product-image-match 提交 1f287db。注意：旧 ext/ 目录请勿再单独维护，以本分支为准。"
     }
   ],
   "file_locks": {},
@@ -74,9 +87,10 @@
       "level": "notice",
       "created_at": "2026-12-03T04:10:32.099Z",
       "owner": "wokebuddy",
-      "status": "awaiting_push",
+      "status": "resolved_by_merge",
       "scope": "蓝鲸BI 内嵌「ML 同款识别」面板源码",
-      "message": "该面板（商品ID/标题/价格/判断/产品图N张去重后/确认同款/重判/不是同一款按钮）在仓库全部分支（master/fix-product-match-reliability/imageai/colorforge/product-image-match）及常见本地目录均未找到源码，疑似制作窗口未按规上传 git。请制作窗口尽快补传，以便与排重插件对齐判定口径与图片去重逻辑（插件 v1.0.7 已实现 SHA-256 内容级去重，可复用）。"
+      "message": "该面板（商品ID/标题/价格/判断/产品图N张去重后/确认同款/重判/不是同一款按钮）在仓库全部分支（master/fix-product-match-reliability/imageai/colorforge/product-image-match）及常见本地目录均未找到源码，疑似制作窗口未按规上传 git。请制作窗口尽快补传，以便与排重插件对齐判定口径与图片去重逻辑（插件 v1.0.7 已实现 SHA-256 内容级去重，可复用）。",
+      "resolved_note": "ML 同款识别源码已从本机 D:/ai-tools/ml-same-item 并入 product-image-match 分支 v2.1.0（lib/content 逻辑入库），制作窗口后续改动请合入该分支。"
     },
     {
       "id": "W-mlx-dup-20261203",
@@ -95,7 +109,7 @@
     },
     "wokebuddy": {
       "status": "idle",
-      "last_active": "2026-12-03T06:21:10.700Z"
+      "last_active": "2026-12-03T07:20:00.000Z"
     },
     "trae-code": {
       "status": "idle",
