@@ -1,10 +1,24 @@
 {
   "version": "1.0",
-  "last_sync": "2026-12-03T09:05:00.000Z",
-  "last_commit": "8340308",
+  "last_sync": "2026-12-04T01:25:00Z",
+  "last_commit": "54468a2",
   "last_actor": "wokebuddy",
   "active_tasks": [],
   "completed_tasks": [
+    {
+      "ai_name": "wokebuddy",
+      "task": "ML同款识别归一：按用户选 A 把 ml-same-item 的差异并入 product-image-match，重复识别逻辑不再维护",
+      "files_changed": [
+        "profit-sheet/README.md",
+        "profit-sheet/server/build_profit_sheet.py",
+        "profit-sheet/server/template_style.json",
+        "profit-sheet/server/profit_261117.py",
+        "profit-sheet/tests/test_build_sheet.py",
+        "ml-same-item/DEPRECATED.md"
+      ],
+      "completed_at": "2026-12-04T01:25:00Z",
+      "result": "①FULL 判定经核对已在对方 content.js 的 MLX.shipJudge 中（含 [class*=stock-and-full]），无需再搬。②真正缺的是 46 列利润表落表管线，已并入 product-image-match 的 profit-sheet/（commit 5365fd6，8 文件，本地回归 55 项全绿，含缺数据不写公式/图片嵌格/AE 临界点）。③ml-same-item 分支标注归档（54468a2），本地 ext/ 已被协作方改名为 ext_disabled_20261203 停用。④约定沿用：同款判定以 product-image-match 的 edge-extension 为准，两套并行到此结束。"
+    },
     {
       "ai_name": "wokebuddy",
       "task": "ML同款识别插件(ml-same-item)源码上传：独立MV3插件+本地8799去重服务+利润表落表管线",
@@ -106,12 +120,14 @@
     },
     {
       "id": "W-mlx-dup-20261203",
-      "level": "notice",
+      "level": "resolved",
       "created_at": "2026-12-03T07:05:00Z",
       "owner": "wokebuddy",
-      "status": "awaiting_user_decision",
+      "status": "resolved",
       "scope": "ML 同款识别存在两套并行实现",
-      "message": "分支 ml-same-item 是本窗口的独立插件（美客多商品页浮层，配合本机 8799 服务做 SKU 去重+主图 dHash）；分支 product-image-match 的 edge-extension 是另一窗口的排重插件（SKU 集合级判定+SHA-256 图片去重，board 已记「查同款判定以本插件为准」）。两者功能重叠、判定口径不同，请用户决定保留哪一套或如何分工，避免两套同时上线导致同一商品得出不同结论。"
+      "message": "分支 ml-same-item 是本窗口的独立插件（美客多商品页浮层，配合本机 8799 服务做 SKU 去重+主图 dHash）；分支 product-image-match 的 edge-extension 是另一窗口的排重插件（SKU 集合级判定+SHA-256 图片去重，board 已记「查同款判定以本插件为准」）。两者功能重叠、判定口径不同，请用户决定保留哪一套或如何分工，避免两套同时上线导致同一商品得出不同结论。",
+      "resolved_at": "2026-12-04T01:25:00Z",
+      "resolution": "用户 2026-12-04 选 A：只保留一套。识别逻辑以 product-image-match 的 edge-extension(v2.1.1) 为准；ml-same-item 分支归档（DEPRECATED.md），其独有部分（46 列利润表落表管线）已并入 profit-sheet/ commit 5365fd6。"
     }
   ],
   "agents": {
