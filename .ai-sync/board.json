@@ -1,10 +1,20 @@
 {
   "version": "1.0",
-  "last_sync": "2026-12-04T03:16:28.736Z",
+  "last_sync": "2026-12-04T03:57:37.188Z",
   "last_commit": "ed0f6409c92c754e9a584c2ae633eecfe7f4bb44",
   "last_actor": "workbuddy",
   "active_tasks": [],
   "completed_tasks": [
+    {
+      "ai_name": "workbuddy",
+      "task": "codex 连不上真因深挖：修正上一轮\"网络不可达\"误判",
+      "files_changed": [
+        "workspace/.workbuddy/memory/2026-12-04.md（追加 11:43 深挖结论）",
+        "work/proxy_truth.txt / proxy_connect.txt / codex_token_test.txt / codex_exec_stdin.txt（诊断证据）"
+      ],
+      "completed_at": "2026-12-04T03:57:37.189Z",
+      "result": "用户指出\"代理不是开着吗\"。深挖推翻上一轮结论三层：①代理有两个——沙盒注入 63906(连外网超时) vs 系统代理 8800(用户真开，能通)，codex 继承错端口；用 8800 覆盖后 doctor 不再报 unreachable。②exec 180s 无输出真因是卡在 \"Reading additional input from stdin...\"，< /dev/null 后进入真实流程。③最终真因（codex 日志为证）：token_expired + Invalid refresh token，access_token 过期于 2026-11-23（今天已过期 11 天），手动 refresh 返回 invalid_refresh_token，无 OPENAI_API_KEY 环境变量。结论：代理没问题，是 codex ChatGPT 账号登录态过期需重新 OAuth 登录，我无法命令行代替用户账号授权。恢复需用户①重新登录 codex 桌面端刷新 auth.json 或②提供 OPENAI_API_KEY 走 codex login --with-api-key。用户已选：插件装回留给 12:10 自动化，codex 如实汇报不强改凭据。"
+    },
     {
       "ai_name": "workbuddy",
       "task": "通知窗修复(缩小+可拖+空闲阈值) + codex/Marvis 接入真值核查 + 12:10 收尾自动化",
@@ -168,13 +178,14 @@
       "resolved_by": "c012cc63@12:10"
     },
     {
-      "id": "W-codex-network-20261204",
-      "level": "info",
+      "id": "W-codex-token-expired-20261204",
+      "level": "warn",
       "owner": "workbuddy",
       "status": "blocked_external",
-      "created_at": "2026-12-04T03:16:28.737Z",
-      "scope": "codex CLI 网络不可达",
-      "message": "codex doctor: one or more required provider endpoints are unreachable over HTTP。exec 180s 超时无输出。非参数问题，待网络恢复后重试。Marvis 无外部代码审查接口。"
+      "created_at": "2026-12-04T03:57:37.189Z",
+      "scope": "codex CLI 账号登录态过期（非网络问题）",
+      "message": "真因修正：代理 8800 可用、auth.openai.com 通(200)。codex exec 日志 work/codex_exec_stdin.txt 明确 token_expired + Invalid refresh token（access_token 2026-11-23 过期，refresh_token 失效），需用户重新 OAuth 登录 codex 桌面端或提供 OPENAI_API_KEY。上一轮 W-codex-network-20261204「网络不可达」判断错误已撤销。Marvis 仍无外部代码审查接口(internal_only)。",
+      "resolution": "用户重新登录 codex / 提供 API key"
     }
   ],
   "agents": {
@@ -199,7 +210,7 @@
       "last_active": ""
     },
     "codex": {
-      "status": "blocked_network",
+      "status": "token_expired",
       "last_active": ""
     }
   }
