@@ -1,7 +1,7 @@
 {
   "version": "1.0",
   "last_sync": "2026-12-04T04:24:00.000Z",
-  "last_commit": "ed0f6409c92c754e9a584c2ae633eecfe7f4bb44",
+  "last_commit": "3868442275d1549b3be1f71c5b901959dfc7fe2b",
   "last_actor": "workbuddy",
   "active_tasks": [],
   "completed_tasks": [
@@ -12,10 +12,12 @@
         "work/wb_install_v220.py（新建 UIA 安装脚本）",
         "work/wb_kbprobe.py（新建键盘焦点诊断脚本）",
         "work/wb_probe3.txt / wb_install_out.txt / wb_ext_focus.txt / wb_codex_review_20261204.txt（核验证据）",
-        "D:/workjiyineiron/2026-11-23-12-00-40/.workbuddy/memory/2026-12-04.md（追加 12:10 记录）"
+        "D:/workjiyineiron/2026-11-23-12-00-40/.workbuddy/memory/2026-12-04.md（追加 12:10 记录）",
+        "product-image-match:tools/wb_install_v220.py（已上传）",
+        "product-image-match:tools/wb_kbprobe.py（已上传）"
       ],
       "completed_at": "2026-12-04T04:23:01.756Z",
-      "result": "成功。Win32 EnumWindows 按 pid=6172+标题动态发现窗口并 SetForegroundWindow（未写死句柄/未坐标点击）；本机 ^l 会把字面 l 写进地址栏，改用 UIA ValuePattern.SetValue 打开 edge://extensions；焦点链确认开发人员模式已开(toggle=1)，Invoke「加载解压缩的扩展」，在文件夹对话框用 UIA 赋路径并点「选择文件夹」。edge://extensions 焦点链真值出现「选品排重助手 · ML同款识别 版本 2.2.0 解压缩扩展 扩展开启」；Secure Preferences 条目 aoadbkngadjphpnkdjmfbenflkkmmeep location=4/path=edge-extension/service_worker_registration_info.version=2.2.0。注意：解压缩扩展在该文件不写 manifest.name/version（全文搜「选品排重」=0），名称+版本仅在扩展页实时呈现，不谎报文件同时含 name+version。借用的标签已用 UIA 返回还原到 MercadoLibre 商品页。蓝鲸选品 2.7.0 未动，需用户决定停用整个插件还是只关「图片找产品」面板。"
+      "result": "成功。Win32 EnumWindows 按 pid=6172+标题动态发现窗口并 SetForegroundWindow（未写死句柄/未坐标点击）；本机 ^l 会把字面 l 写进地址栏，改用 UIA ValuePattern.SetValue 打开 edge://extensions；焦点链确认开发人员模式已开(toggle=1)，Invoke「加载解压缩的扩展」，在文件夹对话框用 UIA 赋路径并点「选择文件夹」。edge://extensions 焦点链真值出现「选品排重助手 · ML同款识别 版本 2.2.0 解压缩扩展 扩展开启」；Secure Preferences 条目 aoadbkngadjphpnkdjmfbenflkkmmeep location=4/path=edge-extension/service_worker_registration_info.version=2.2.0。注意：解压缩扩展在该文件不写 manifest.name/version（全文搜「选品排重」=0），名称+版本仅在扩展页实时呈现，不谎报文件同时含 name+version。借用的标签已用 UIA 返回还原到 MercadoLibre 商品页。蓝鲸选品 2.7.0 未动，需用户决定停用整个插件还是只关「图片找产品」面板。 工具脚本已通过 GitHub API 上传到 product-image-match（远端 HEAD 3868442275d1549b3be1f71c5b901959dfc7fe2b，已核验）。"
     },
     {
       "ai_name": "workbuddy",
