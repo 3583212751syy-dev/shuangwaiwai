@@ -284,6 +284,28 @@ function buildSetVerdict(result) {
   };
 }
 
+async function notificationIcon(scan) {
+  const fallback = chrome.runtime.getURL('icon.png');
+  const mainImage = scan?.rep || scan?.images?.[0];
+  if (!isMarketImage(mainImage)) return fallback;
+  const controller = new AbortController();
+  let timer;
+  try {
+    const picture = await Promise.race([
+      pictureSample(mainImage, controller.signal),
+      new Promise(resolve => {
+        timer = setTimeout(() => { controller.abort(); resolve(null); }, 1500);
+      })
+    ]);
+    const bytes = typeof picture === 'string' ? picture : picture?.b64;
+    return bytes ? 'data:image/jpeg;base64,' + bytes : fallback;
+  } catch {
+    return fallback;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /* 结果出来就主动告诉用户——不管有没有同款。
  * 双通道：① 给商品页 content script 发 WB_SHOW_VERDICT，就地弹浮层；
  *        ② Windows 桌面通知（notifyMode=both/desktop 时）。
@@ -316,15 +338,18 @@ async function notifyUser(productUrl, result, desktop = true) {
   }
   // ② 桌面通知（同时记一条审计日志，便于确认"确实通知过"，也供排障）
   let noticeSent = false;
-  if (desktop && (mode === 'both' || mode === 'desktop') && chrome.notifications?.create) {
+  const hasVerdict = result.state === 'done' &&
+    (v.state === 'confirmed_same' || (!result.error && v.state !== 'incomplete'));
+  if (desktop && hasVerdict && (mode === 'both' || mode === 'desktop') && chrome.notifications?.create) {
     try {
-      chrome.notifications.create(`wb-${hash(productUrl)}-${now()}`, {
+      const iconUrl = await notificationIcon(result.scan);
+      await chrome.notifications.create(`wb-${hash(productUrl)}-${now()}`, {
         type: 'basic',
-        iconUrl: chrome.runtime.getURL('icon.png'),
+        iconUrl,
         title: '选品排重助手 · ' + title,
         message: msg,
         priority: 1
-      }, () => {});
+      });
       noticeSent = true;
     } catch { /* 通知权限被拒则忽略，浮层仍会显示 */ }
   }
