@@ -37,18 +37,34 @@ function hash(s) {
   return String(h >>> 0);
 }
 function sigOf(d) {
-  // 图片 URL 变了才允许重跑；商品名/价格变动不触发重新比对
-  const imgs = [...(d.images || []), ...(d.reviewImages || [])];
-  return hash(JSON.stringify([d.url || '', imgs]));
+  // v2.2.0：签名必须覆盖「实际参与比对的全部图」+ SKU 库版本，
+  // 介绍图/评论图变化也能触发重扫（codex P2-3：旧签名漏图导致缓存复用陈旧结果）。
+  const imgs = uniqueImages(d);
+  return hash(JSON.stringify([d.url || '', imgs, d.skuCandidates || []]));
 }
-function queryImages(d) {
+/* v2.2.0 唯一图片清单：角度图 + 介绍图 + 评论实拍，一张清单贯穿
+ * 「送检 / 面板计数 / 回包映射」，彻底根治 codex P1-3（介绍图收集了却不送检）。 */
+function uniqueImages(d) {
   const all = [], seen = new Set();
-  for (const u of [...(d.images || []), ...(d.reviewImages || [])]) {
+  for (const u of [...(d.images || []), ...(d.descImages || []), ...(d.reviewImages || [])]) {
     if (!u || seen.has(u)) continue;
     seen.add(u); all.push(u);
-    if (all.length >= 12) break;   // 线上工具 autoImportFromQuery 上限 12 张
   }
   return all;
+}
+const BATCH_SIZE = 12;   // 线上工具 autoImportFromQuery 单次上限
+function queryImages(d) {
+  return uniqueImages(d).slice(0, BATCH_SIZE);
+}
+/* 超过 12 张必须分批，不能静默截断（codex P1-3 验收：总数守恒）。
+ * 每批独立 runId + 签名，全部批次收齐才出最终结论。 */
+function imageBatches(d) {
+  const all = uniqueImages(d);
+  const out = [];
+  for (let i = 0; i < all.length; i += BATCH_SIZE) {
+    out.push({ imgs: all.slice(i, i + BATCH_SIZE), offset: i, total: all.length });
+  }
+  return out;
 }
 
 /* 内容级去重：卖家常把同一张图上传多次，资产 ID 不同但内容完全一样，
@@ -59,8 +75,8 @@ async function hashUrlBytes(u) {
   try {
     const r = await fetch(u, { credentials: 'omit' });
     if (!r.ok) return '';
-    const buf = await r.arrayBuffer();
-    const d = await crypto.subtle.digest('SHA-256', buf.byteLength > 262144 ? buf.slice(0, 262144) : buf);
+    const buf = await r.arrayBuffer();   // v2.2.0：全字节 SHA，不再只取前 256KB（codex P2-3）
+    const d = await crypto.subtle.digest('SHA-256', buf);
     return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
   } catch { return ''; }
 }
@@ -176,16 +192,21 @@ async function skuVerdictFor(candidates) {
   } catch { return null; }
 }
 
-function galleryUrlFor(d, siteUrl, productUrl) {
-  const imgs = queryImages(d);
+function galleryUrlFor(d, siteUrl, productUrl, batch) {
+  const imgs = batch ? batch.imgs : queryImages(d);
   if (!imgs.length) return null;
+  const sig = sigOf(d);
+  const runId = `${hash(productUrl)}-${now()}-${Math.random().toString(36).slice(2, 8)}`;
   const u = new URL(siteUrl);
   for (const img of imgs) u.searchParams.append('img', img);
   u.searchParams.set('autorun', '1');
   u.searchParams.set('wbAuto', '1');
   u.searchParams.set('wbFor', productUrl);
-  u.searchParams.set('wbSig', sigOf(d));
-  return { url: u.toString(), imgs, sig: sigOf(d) };
+  u.searchParams.set('wbSig', sig);
+  u.searchParams.set('wbRun', runId);                 // codex P1-5：回包必须校验 runId
+  u.searchParams.set('wbBatch', String(batch?.offset || 0));
+  u.searchParams.set('wbTotal', String(batch?.total || imgs.length));
+  return { url: u.toString(), imgs, sig, runId, offset: batch?.offset || 0, total: batch?.total || imgs.length };
 }
 
 async function readCache() {
@@ -203,19 +224,37 @@ function broadcast(productUrl, result) {
  * 服务未启动时降级可用：结论标注"本机服务未连"，不阻塞内置 SKU 库与线上底图库比对。 */
 const SAME_SERVICE = 'http://127.0.0.1:8799';
 const SAME_ROUTES = { WB_SAME_CHECK: '/api/check', WB_SAME_SAVE: '/api/item', WB_SAME_DIFF: '/api/mark-diff', WB_SAME_HEALTH: '/api/health', WB_SAME_LIST: '/api/list' };
+const SAME_TIMEOUT_MS = 3000;   // 本机服务总时限：绝不因它卡住 SKU 秒回或整轮比对（codex P2-1）
+let sameCircuit = { until: 0, error: '' };   // 简易熔断：连续失败后短暂跳过，避免每次都等超时
 async function sameService(path, body) {
-  const r = await fetch(SAME_SERVICE + path, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined
-  });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.json();
+  if (path === '/api/check' && now() < sameCircuit.until) throw new Error('本机服务熔断中：' + sameCircuit.error);
+  const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), SAME_TIMEOUT_MS) : null;
+  try {
+    const r = await fetch(SAME_SERVICE + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: ctrl ? ctrl.signal : undefined
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    sameCircuit = { until: 0, error: '' };
+    return await r.json();
+  } catch (e) {
+    if (path === '/api/check') sameCircuit = { until: now() + 15000, error: String(e?.message || e) };
+    throw e;
+  } finally { if (timer) clearTimeout(timer); }
 }
 async function sameCheck(data) {
   try {
     const j = await sameService('/api/check', {
-      itemId: data.itemId || null,
+      // v2.2.0 统一人工否决契约（codex P1-6）：queryItemId / matchedItemId / matchedImageHash / decision / version
+      queryItemId: data.itemId || null,
+      matchedItemId: null,
+      matchedImageHash: null,
+      decision: 'check',
+      version: 1,
+      itemId: data.itemId || null,       // 兼容旧服务
       title: data.name || '',
       url: data.url || '',
       repImage: (data.images || [])[0] || null,
@@ -234,35 +273,48 @@ async function sameCheck(data) {
  *   ③ 比对未完成 → 如实告知；
  *   ④ 全部无命中 → 未发现重复。
  * 浮层、桌面通知、popup 三处共用这一条结论。 */
+/* v2.2.0 四态判定（codex P1-1/P1-4）：confirmed_same / candidate / no_match / incomplete。
+ * 铁律：只有「精确 SKU 命中」和「图库明确确认的同款」能进 confirmed_same；
+ * 视觉相似候选、dHash 指纹只能是 candidate——绝不伪装成已确认同款。
+ * 失败/超时优先于候选：宁可说"未完成"，也不能把部分结果汇总成重复。 */
 function buildSetVerdict(result) {
   const sku = result.skuVerdict || result.scan?.skuVerdict || null;
   const same = result.sameVerdict || null;
-  const n = (result.matches || []).length;
+  const matches = result.matches || [];
+  const n = matches.length;
+  const confirmedHits = matches.filter(m => m.confirmed === true);
+
+  // ① 唯一可自动终局的重复：精确 SKU / 已人工确认收录的本机 SKU
   if (sku?.duplicate) {
-    return { level: 'dup', summary: `重复商品 · SKU 命中自有库（${sku.hits.map(h => h.sku).join('、')}）` };
+    return { level: 'dup', state: 'confirmed_same', summary: `重复商品 · SKU 命中自有库（${(sku.hits || []).map(h => h.sku).join('、')}）` };
   }
-  // 本机已收录库（ML 同款识别 items.jsonl）：同 SKU 收录过 = 重复，与内置库同级
   if (same?.available && same.stage1?.duplicate) {
     const who = same.stage1.itemId || same.stage1.recorded?.itemId || '';
-    return { level: 'dup', summary: `重复商品 · 本机库已收录${who ? `（${who}）` : ''}` };
+    return { level: 'dup', state: 'confirmed_same', summary: `重复商品 · 本机库已收录${who ? `（${who}）` : ''}` };
   }
+  // ② 未完成优先：error / 未 done / 批次未收齐——即便有候选也不下结论
+  const incomplete = result.error || result.galleryDone === false ||
+    (result.batchTotal > 1 && (result.batchDone || 0) < result.batchTotal);
+  if (incomplete) {
+    return { level: 'warn', state: 'incomplete', summary: '比对未完成 · ' + (result.error || '图库未返回结论' || '分批比对进行中') };
+  }
+  // ③ 图库明确确认的同款（需 candidate.confirmed，非第一张卡片）
+  if (confirmedHits.length) {
+    return { level: 'dup', state: 'confirmed_same', summary: `确认同款 · 图库确认 ${confirmedHits.length} 组` };
+  }
+  // ④ 视觉相似候选：黄色，绝不自动排除
   if (n > 0) {
-    // 只有页面真的识别到了 SKU 且未命中时才注明；页面压根没识别到编号时不硬说"未命中"
-    const skuSeen = sku && ((sku.hits?.length || 0) + (sku.candidates?.length || 0) > 0);
-    return { level: 'dup', summary: `疑似同款 · 底图库命中 ${n} 组${skuSeen ? '（SKU 未命中）' : ''}` };
+    return { level: 'candidate', state: 'candidate', summary: `疑似同款 · 底图库相似候选 ${n} 组（待人工核对，不自动排除）` };
   }
-  // 本机底图 dHash 命中（编号不同但主图指纹同款）
   if (same?.available && same.stage2?.duplicate) {
     const m = same.stage2.matched || {};
-    return { level: 'dup', summary: `疑似同一产品 · 本机底图命中${m.itemId ? `（${m.itemId}）` : ''}${m.distance != null ? ` 距离 ${m.distance}/64` : ''}` };
+    return { level: 'candidate', state: 'candidate', summary: `疑似同款 · 本机底图指纹相近${m.itemId ? `（${m.itemId}）` : ''}${m.distance != null ? ` 距离 ${m.distance}/64` : ''}（待核对）` };
   }
-  if (result.error) {
-    return { level: 'warn', summary: '比对未完成 · ' + (result.error || '图库未返回结论') };
-  }
+  // ⑤ 真正无命中
   const skuSeen = (sku?.candidates || []).length > 0;
   const sameOff = same && !same.available ? ' · 本机服务未连' : '';
   return {
-    level: 'ok',
+    level: 'ok', state: 'no_match',
     summary: '未发现重复 · ' + (skuSeen ? 'SKU 识别到但不在自有库，' : '') + '底图库无同款/相似' + sameOff
   };
 }
@@ -349,14 +401,15 @@ function isProductUrl(url, c) {
     const h = u.hostname.toLowerCase();
     const sites = String(c.autoSites || '').split(/[,\s]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
     if (!sites.some(s => h === s || h.endsWith('.' + s))) return false;
-    // v2.1.1 必须是商品详情页（URL 里带商品 ID 才处理）：
-    // 列表/搜索页（listado/搜索词路径、无 MLM 编号）一律不扫描不弹面板，
-    // 根治"面板挂在列表页转圈"的问题。口径与 lib-same.parseItemId 一致。
+    // v2.2.0 先按路径明确拒绝列表/搜索/首页（codex P2-2）：
+    // listado. 子域、/listado、/busqueda、/search、 Tracking 参数里的 item_id 一律不是详情页。
+    if (/^listado\./i.test(h)) return false;
+    if (/(^|\/)(listado|busqueda|buscar|search|resultados|categoria|ofertas|site)(\/|$)/i.test(u.pathname)) return false;
+    // 商品详情页：path 中必须有商品 ID，且 canonical/主体路径一致
     if (/(\/ML[A-Z]{0,4}-?\d{6,})(?=\/|$|-|_)/i.test(u.pathname)) return true;
-    if (/\/p\/ML/i.test(u.pathname)) return true;                    // 目录商品页 /p/MLM...
-    if (/\/up\/ML/i.test(u.pathname)) return true;                   // 国际购 /up/MLU...
-    if (/[?&](?:item_id|itemId)=ML[A-Z]{0,4}\d{6,}/i.test(u.search)) return true;
-    return false;
+    if (/\/p\/ML[A-Z]{0,4}-?\d{6,}/i.test(u.pathname)) return true;
+    if (/\/up\/ML[A-Z]{0,4}-?\d{6,}/i.test(u.pathname)) return true;
+    return false;   // item_id 查询参数不再放行（广告/追踪参数会误判列表页）
   } catch { return false; }
 }
 
@@ -413,10 +466,14 @@ async function ensureResult(tabId, productUrl, force) {
       (now() - prev.updatedAt < PROCESSING_GUARD_MS)) {
     return { processing: true, result: prev };
   }
-  // 幂等：同页同图、结果已固定、未过期 → 直接返回，绝不重新做
+  // 幂等：同页同图、结果已固定、未过期 → 直接返回（v2.2.0：先做轻量内容复核，
+  // 当前图集签名与缓存 sig 不一致就重扫，杜绝 codex P2-3「图片变了仍吃旧缓存」）。
   if (!force && prev && prev.state === 'done' && prev.sig &&
       prev.updatedAt && (now() - prev.updatedAt < ttl)) {
-    return { cached: true, result: prev };
+    try {
+      const nowSig = sigOf(await scanTab(tabId));
+      if (nowSig === prev.sig) return { cached: true, result: prev };
+    } catch { return { cached: true, result: prev }; }   // 取不到页面则保守用缓存
   }
 
   const data = await scanTab(tabId);
@@ -448,52 +505,80 @@ async function ensureResult(tabId, productUrl, force) {
       reviews: (data.reviewImages || []).length
     };
   } catch { /* fail-open */ }
-  // SKU 判重 + 本机服务两级去重并入自动流程：扫描完并行出结论，与图片比对统一落盘
-  const [skuVerdict, sameVerdict] = await Promise.all([
-    skuVerdictFor(data.skuCandidates),
-    sameCheck(data)
-  ]);
+  // v2.2.0 精确 SKU 先查（codex P2-1）：CPU 查表，绝不等本机服务/图片下载。
+  // 命中 = 唯一可自动终局的重复，秒出结果、跳过图片比对；未命中才继续。
+  const skuVerdict = await skuVerdictFor(data.skuCandidates);
   if (skuVerdict) data.skuVerdict = skuVerdict;
-  // v2.1.1 ID 即计入的 SKU：商品ID 命中内置库 / 本机已收录 / dHash 库任一 → 直接出"重复商品"
-  // 总结论并通知，不再等 45 秒的线上模型加载（用户要求：没有同 SKU 才去搜图）。
-  const decisive = skuVerdict?.duplicate ||
-    sameVerdict?.stage1?.duplicate || sameVerdict?.stage2?.duplicate;
-  const g = decisive ? null : galleryUrlFor(data, c.siteUrl, productUrl);
+  if (skuVerdict?.duplicate) {
+    const exact = await writeResult(productUrl, {
+      state: 'done', scan: data, skuVerdict, sameVerdict: null,
+      sig: sigOf(data), queryImages: [], matches: [],
+      galleryStatus: 'SKU 精确命中，跳过图片比对', error: '',
+      batchTotal: 0, batchDone: 0,
+      runCount: (prev?.runCount || 0) + 1
+    });
+    await notifyUser(productUrl, exact);   // 只通知一次
+    return { result: exact, exactSku: true };
+  }
+
+  // 未命中 SKU：才做图片去重、本机服务（带超时）与线上图库比对。
+  const sameVerdict = await sameCheck(data);
+  // 本机 stage1（已收录的精确 SKU）也算终局；stage2 dHash 只作候选，不再跳过图库（codex P1-4）
+  if (sameVerdict?.stage1?.duplicate) {
+    const exact = await writeResult(productUrl, {
+      state: 'done', scan: data, skuVerdict, sameVerdict,
+      sig: sigOf(data), queryImages: [], matches: [],
+      galleryStatus: '本机库已收录，跳过图片比对', error: '',
+      batchTotal: 0, batchDone: 0,
+      runCount: (prev?.runCount || 0) + 1
+    });
+    await notifyUser(productUrl, exact);
+    return { result: exact, exactSku: true };
+  }
+
+  const batches = imageBatches(data);
+  const first = batches[0] || null;
+  if (!first || !first.imgs.length) {
+    // 拆开「无可比图」与「SKU 命中」，绝不写假 error 或重复通知（codex P1-4）
+    const r = await writeResult(productUrl, {
+      state: 'done', scan: data, skuVerdict, sameVerdict,
+      sig: sigOf(data), queryImages: [], matches: [],
+      galleryStatus: '页面未识别到可比对图片', error: '',
+      batchTotal: 0, batchDone: 0,
+      runCount: (prev?.runCount || 0) + 1
+    });
+    await notifyUser(productUrl, r);
+    return { result: r, noImages: true };
+  }
+  const g = galleryUrlFor(data, c.siteUrl, productUrl, first);
   const staged = await writeResult(productUrl, {
-    state: g ? 'matching' : 'done',
+    state: 'matching',
     scan: data,
-    skuVerdict,                        // 顶层同时存一份，浮层/通知/popup 直接读，不用进 scan 翻
-    sameVerdict,                       // 本机服务两级去重（SKU 已收录 + 主图 dHash）
-    sig: g ? g.sig : sigOf(data),
-    queryImages: g ? g.imgs : [],
-    matches: [],                       // 重跑时先清空，观察器回传后一次性固定
-    galleryStatus: decisive ? 'SKU/本机库已命中，跳过线上比对' : '',
+    skuVerdict,
+    sameVerdict,
+    sig: g.sig,
+    runId: g.runId,
+    queryImages: g.imgs,
+    matches: [],
+    galleryStatus: `底图库比对中 1/${batches.length}`,
     error: '',
+    batchTotal: batches.length, batchDone: 0,
+    batchOffsets: batches.map(b => b.offset),
+    retryCount: 0,
     runCount: (prev?.runCount || 0) + 1
   });
-  // SKU 命中（内置库或本机已收录）= 最高优先级结论（排重以本插件为准）：不等图片比对
-  //（模型加载约 45 秒），扫描完立即先告知一次；图片比对完成后 finishGallery 再给集合级总结论。
-  if (skuVerdict?.duplicate || sameVerdict?.stage1?.duplicate || sameVerdict?.stage2?.duplicate) {
-    await notifyUser(productUrl, staged);   // 命中即终局通知（decisive 时 g=null，不会再有第二次）
-  }
-  if (!g) {
-    const r = await writeResult(productUrl, { state: 'done', error: '未扫描到可比对图片', retryCount: 0 });
-    await notifyUser(productUrl, r);   // 无可比对图也要告诉用户，不静默
-    return { result: r };
-  }
-  await writeResult(productUrl, { galleryUrl: g.url, retryCount: 0 });
+  await writeResult(productUrl, { galleryUrl: g.url });
   if (c.galleryMode === 'iframe') {
-    // 当前页 iframe 模式：让商品页 content.js 就地嵌入图库 iframe，不新开标签
     try {
       const tabs = await productTabs(productUrl);
       for (const t of tabs) chrome.tabs.sendMessage(t.id, {
         type: 'WB_EMBED_GALLERY', url: g.url, wbFor: productUrl
       }).catch(() => {});
-    } catch { /* 页面不可用则回退到后台标签 */ await openGalleryTab(g.url); }
+    } catch { await openGalleryTab(g.url); }
   } else {
     await openGalleryTab(g.url);
   }
-  return { started: true, sig: g.sig, mode: c.galleryMode || 'background' };
+  return { started: true, sig: g.sig, runId: g.runId, batches: batches.length, mode: c.galleryMode || 'background' };
 }
 
 /* 观察器回传：把「查询图 ↔ 图库候选」显式配对后固定，位置不再依赖对端 DOM 顺序。
@@ -502,10 +587,17 @@ async function finishGallery(msg, senderTabId) {
   const all = await readCache();
   const productUrl = msg.wbFor;
   if (!productUrl) return { error: '缺少 wbFor' };
-  // v2.1.1 终局保护：SKU/本机库命中后已直接出结论（跳过线上比对），
-  // 迟到的图库回包不能再改写已固定的集合级结论。
   const prevAll = all[productUrl];
-  if (prevAll?.galleryStatus?.includes('跳过线上比对')) return { ignored: 'decisive-verdict' };
+  if (prevAll?.galleryStatus?.includes('跳过图片比对') || prevAll?.galleryStatus?.includes('跳过线上比对')) {
+    return { ignored: 'decisive-verdict' };   // SKU 精确命中后迟到的回包不改写结论
+  }
+
+  // codex P1-5 回包校验：runId + 签名 + 批次，任一不符直接丢弃（防旧包覆盖新重判）
+  const prev = prevAll || {};
+  if (prev.runId && msg.wbRun && msg.wbRun !== prev.runId) return { ignored: 'stale-run' };
+  if (prev.sig && msg.wbSig && msg.wbSig !== prev.sig) return { ignored: 'stale-signature' };
+  const batch = Number(msg.wbBatch || 0);
+
   // 只关闭"真正的图库标签"；当前页 iframe 模式 sender 是商品页 tab，绝不能误关。
   let galleryTabId = null;
   if (senderTabId != null) {
@@ -514,36 +606,34 @@ async function finishGallery(msg, senderTabId) {
       if (isGalleryUrl(t?.url)) galleryTabId = senderTabId;
     } catch { /* 标签已关闭 */ }
   }
-  const prev = all[productUrl] || {};
   const imgs = prev.queryImages || msg.imgs || [];
   const angleCount = (prev.scan?.images || []).length;
   const matches = (msg.items || []).map(x => {
     const query = imgs[x.index] || '';
     return {
-      index: x.index,
-      query,
-      kind: x.index >= angleCount ? '买家评论实拍图' : '商品多角度图',
+      index: x.index, query,
+      kind: x.index >= angleCount ? (x.index < angleCount + (prev.scan?.descImages || []).length ? '介绍图' : '买家评论实拍图') : '商品多角度图',
       title: x.title || '图库候选',
       sub: x.sub || '',
-      src: x.src || ''
+      src: x.src || '',
+      // 图库只有在明确给出人工确认/高可信判定时才 confirmed；相似候选一律 false（codex P1-1）
+      confirmed: x.confirmed === true || /confirmed_same|已确认同款/i.test(String(x.verdict || '')),
+      verdict: x.verdict || (x.confirmed ? 'confirmed_same' : 'candidate')
     };
-  }).filter(x => x.query && x.src);   // 只固定「有网页图且有图库图」的有效配对，空组/越界组直接丢掉
+  }).filter(x => x.query && x.src);
 
   const c = await cfg();
   const maxRetry = Math.max(0, Number(c.autoRetry ?? 2) || 0);
   const used = prev.retryCount || 0;
 
   // 模型卡住/彻底失败：如实告知并在额度内自动重试一次新的图库加载。
-  // 关键：绝不把失败伪装成"完成无同款"——用户明确要求不假报。
   if (isRetryableFailure(msg) && used < maxRetry) {
     await writeResult(productUrl, {
-      state: 'matching',
-      retryCount: used + 1,
+      state: 'matching', retryCount: used + 1,
       galleryStatus: msg.status || '',
-      error: (msg.error || msg.status || '模型加载不稳定') + ` · 正在自动重试 ${used + 1}/${maxRetry}`,
-      updatedAt: now()   // 刷新 guard 计时，让重试不被 3 分钟防重挡掉
+      error: (msg.error || msg.status || '模型加载不稳定') + ` · 正在自动重试 ${used + 1}/${maxTimeoutLabel(maxRetry)}`,
+      updatedAt: now()
     });
-    // 换 retry 参数重新打开，绕开任何 CDN/内存缓存，重跑观察器
     try {
       const u = new URL(prev.galleryUrl || c.siteUrl);
       u.searchParams.set('wbRetry', String(used + 1));
@@ -553,11 +643,8 @@ async function finishGallery(msg, senderTabId) {
         for (const t of tabs) chrome.tabs.sendMessage(t.id, {
           type: 'WB_EMBED_GALLERY', url: retryUrl, wbFor: productUrl
         }).catch(() => {});
-      } else {
-        await openGalleryTab(retryUrl);
-      }
+      } else { await openGalleryTab(retryUrl); }
     } catch { /* 重开失败由下次兜底收口 */ }
-    // 关掉本次的图库标签（仅后台标签模式；iframe 模式 sender 是商品页，绝不能关）
     if (!c.keepGalleryTab && galleryTabId) {
       try { await chrome.tabs.remove(galleryTabId); } catch {}
       if ((await getGalleryTabId()) === galleryTabId) await setGalleryTabId(null);
@@ -565,23 +652,49 @@ async function finishGallery(msg, senderTabId) {
     return { retry: used + 1, state: 'matching' };
   }
 
+  const batchTotal = prev.batchTotal || 1;
+  const batchDone = Math.max(prev.batchDone || 0, batch + 1);
+  const allMatches = [...(prev.matches || []), ...matches];
+  if (batchDone < batchTotal) {
+    // 还有后续分批：累计候选，继续下一批，不下总结论、不通知（只通知一次）
+    const nextOffset = (prev.batchOffsets || [])[batchDone];
+    const d = prev.scan || {};
+    const nextBatch = { imgs: uniqueImages(d).slice(nextOffset, nextOffset + BATCH_SIZE), offset: nextOffset, total: batchTotal * BATCH_SIZE };
+    const g = galleryUrlFor(d, c.siteUrl, productUrl, nextBatch);
+    await writeResult(productUrl, {
+      state: 'matching', matches: allMatches, batchDone,
+      galleryStatus: `底图库比对中 ${batchDone + 1}/${batchTotal}`,
+      error: '',
+      runId: g.runId, queryImages: g.imgs,
+      retryCount: 0, updatedAt: now()
+    });
+    if (c.galleryMode === 'iframe') {
+      const tabs = await productTabs(productUrl);
+      for (const t of tabs) chrome.tabs.sendMessage(t.id, {
+        type: 'WB_EMBED_GALLERY', url: g.url, wbFor: productUrl
+      }).catch(() => {});
+    } else { await openGalleryTab(g.url); }
+    return { batch: batchDone, of: batchTotal, state: 'matching' };
+  }
+
+  // 所有批次收齐：一次最终结论、一次通知
   const finalError = (msg.error || (msg.done ? '' : '图库未完成比对，已固定当前结果'));
   const result = await writeResult(productUrl, {
     state: 'done',
-    matches,
+    matches: allMatches,
     galleryStatus: msg.status || '',
     galleryDone: !!msg.done,
     error: finalError,
-    retryCount: used
+    batchDone, retryCount: used
   });
-  // 结果固定（不管有没有同款、成功还是如实报错）都主动通知用户
   await notifyUser(productUrl, result);
   if (!c.keepGalleryTab && galleryTabId) {
     try { await chrome.tabs.remove(galleryTabId); } catch { /* 已关闭 */ }
     if ((await getGalleryTabId()) === galleryTabId) await setGalleryTabId(null);
   }
-  return { matches: matches.length, state: result.state, error: finalError };
+  return { matches: allMatches.length, state: result.state, error: finalError };
 }
+function maxTimeoutLabel(n) { return String(n); }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
@@ -602,6 +715,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         if (!tab?.id) return { error: '没有可用标签页' };
         return await ensureResult(tab.id, msg.productUrl || tab.url, true);
+      }
+      case 'WB_SPA_PRODUCT_CHANGE': {
+        // SPA 同标签切到新商品：强制重扫，不复用上一商品的缓存（另一窗口合并核对遗漏项）
+        const tabId = sender?.tab?.id;
+        if (tabId == null || !msg.productUrl) return { error: '缺少标签或URL' };
+        return await ensureResult(tabId, msg.productUrl, true);
       }
       case 'WB_STATUS': {
         const c = await cfg();

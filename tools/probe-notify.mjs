@@ -127,7 +127,7 @@ async function testNotify() {
   await ctx.notifyUser(productUrl, { state: 'done', matches: [{ index: 0, query: 'q', src: 's' }], skuVerdict: { duplicate: true, hits: [{ sku: 'MLM12345678' }], candidates: [] }, scan: { name: '测试商品' } });
   ok('② 有同款/无同款/失败/SKU命中 四种集合级结论都发桌面通知 + 页面浮层消息 + 审计', () => {
     assert.equal(_state.notices.length, 4, '桌面通知数量不对');
-    assert.match(_state.notices[0].title, /疑似同款 · 底图库命中 1 组/);
+    assert.match(_state.notices[0].title, /疑似同款 · 底图库(相似候选|命中) 1 组/);
     assert.match(_state.notices[1].title, /未发现重复/);
     assert.match(_state.notices[2].title, /比对未完成/);
     assert.match(_state.notices[2].title, /模型加载失败/, '失败原因必须在集合级结论里如实告知');

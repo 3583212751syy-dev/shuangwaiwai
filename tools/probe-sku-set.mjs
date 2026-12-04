@@ -98,7 +98,7 @@ function makeEnv({ scanSKUs = [], storage = {}, galleryMode = 'background' } = {
     assert.match(r.skuVerdict?.hits?.[0]?.item?.sources?.[0]?.sheet || '', /产品排重/, '命中依据应可追溯到源表');
     // v2.1.1：命中即终局，直接 done 并跳过线上比对（不再有第二次通知）
     assert.equal(r.state, 'done', 'SKU 命中应直接出结论，不再 matching');
-    assert.match(r.galleryStatus || '', /跳过线上比对/);
+    assert.match(r.galleryStatus || '', /跳过(线上|图片)比对/);
   });
   ok('② SKU 命中 → 不等图片比对立即先通知，结论为重复商品', () => {
     const n = env.tabMsgs.filter(m => m.type === 'DESKTOP');
@@ -141,7 +141,7 @@ function makeEnv({ scanSKUs = [], storage = {}, galleryMode = 'background' } = {
     const r = env.store.wbResults?.[PRODUCT];
     assert.equal(r.state, 'done');
     assert.equal((r.matches || []).length, 0, '迟到回包不得写入 matches');
-    assert.match(r.galleryStatus || '', /跳过线上比对/);
+    assert.match(r.galleryStatus || '', /跳过(线上|图片)比对/);
     const n = env.tabMsgs.filter(m => m.type === 'DESKTOP');
     assert.equal(n.length, desktopBefore, '终局后不得再有第二条通知');
     const v = env.tabMsgs.filter(m => m.type === 'WB_SHOW_VERDICT').at(-1);
@@ -163,7 +163,7 @@ function makeEnv({ scanSKUs = [], storage = {}, galleryMode = 'background' } = {
   await settle();
   ok('⑤ 仅图片命中（页面没识别到 SKU）→ 结论不硬说"SKU 未命中"', () => {
     const n = env.tabMsgs.filter(m => m.type === 'DESKTOP');
-    assert.match(n.at(-1).title, /疑似同款 · 底图库命中 1 组/);
+    assert.match(n.at(-1).title, /疑似同款 · 底图库(相似候选|命中) 1 组/);
     assert.doesNotMatch(n.at(-1).title, /SKU 未命中/, '页面没识别到 SKU 时不应声称 SKU 未命中');
   });
 }

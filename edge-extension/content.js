@@ -1,5 +1,20 @@
-/* 面板样式（Shadow DOM 内，不污染页面）——必须在 IIFE 之前定义（IIFE 同步建面板） */
-const PANEL_CSS = [
+/* 选品排重助手 v2.2.0 总版本 · content 脚本
+ * ① 自动识别：名称/价格(跳过划线价)/卖家/FULL本土/SKU/多角度图/买家评论图
+ * ② 统一浮窗面板（Shadow DOM，可拖动/折叠，不污染页面样式）
+ * ③ iframe 内嵌线上底图库比对（不开新标签），结果渲染进同一面板
+ * v2.2.0：PANEL_CSS 移入 IIFE（codex P1-2 重复注入幂等）；简易三色面板 + SPA 切换监听。 */
+(function () {
+  const KEY = '__wbScanListener';
+  // v2.2.0：重复注入时若监听器仍在，直接复用（codex P1-2）。
+  // 注意顺序：绝不能先 removeListener 再 return——那会把唯一监听器删掉导致后台消息无响应。
+  if (window.__WB_CONTENT_READY__ && typeof window[KEY] === 'function') return;
+  // 扩展更新后重复注入：移除旧版监听器，用当前版本重新注册。
+  if (window[KEY]) {
+    try { chrome.runtime.onMessage.removeListener(window[KEY]); } catch {}
+  }
+  window.__WB_CONTENT_READY__ = true;
+
+  const PANEL_CSS = [
   ':host{all:initial}',
   '.wrap{position:fixed;top:90px;right:14px;width:360px;z-index:2147483000;',
   'font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1b2330;',
@@ -22,6 +37,9 @@ const PANEL_CSS = [
   '.badge.red{background:#fee4e2;color:#b42318}',
   '.badge.amber{background:#fff4e5;color:#b54708}',
   '.badge.gray{background:#f2f4f7;color:#475467}',
+  '.prog{display:flex;align-items:center;gap:6px;margin:5px 0;font-size:11px;color:#475467}',
+  '.bar{flex:1;height:6px;border-radius:4px;background:#e9edf3;overflow:hidden}',
+  '.bar>i{display:block;height:100%;background:#2e6bff;width:0;transition:width .3s}',
   '.sec{margin:9px 0 5px;border-top:1px dashed #e6ebf2;padding-top:8px}',
   '.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}',
   '.thumb{position:relative;border:2px solid transparent;border-radius:8px;overflow:hidden;cursor:pointer;background:#f2f4f7}',
@@ -38,22 +56,7 @@ const PANEL_CSS = [
   '.btn[disabled]{opacity:.45;cursor:not-allowed}',
   '.msg{margin-top:8px;font-size:11px;color:#475467;background:#f6f8fb;border-radius:6px;padding:6px}',
   '.wrap.folded .bd{display:none}'
-].join('');
-
-/* 选品排重助手 v2.1.0 总版本 · content 脚本
- * ① 自动识别：名称/价格(跳过划线价)/卖家/FULL本土/SKU/多角度图/买家评论图
- *    —— ML 同款识别窗口的真机校准口径已并入（价格取 JSON-LD offers.price、
- *       卖家取 "Vendido por"、FULL 取 "Almacenado y enviado por Full" 原话短语）
- * ② 统一浮窗面板（Shadow DOM，可拖动/折叠，不污染页面样式）：
- *    ML 同款识别字段 + 集合级结论卡 + 命中配对 + 确认收录/重判/不是同一款
- * ③ iframe 内嵌线上底图库比对（不开新标签），结果渲染进同一面板
- */
-(function () {
-  // 扩展更新后可能重复注入：先移除上一版监听器，保证始终用已修复的代码。
-  const KEY = '__wbScanListener';
-  if (window[KEY]) {
-    try { chrome.runtime.onMessage.removeListener(window[KEY]); } catch {}
-  }
+  ].join('');
 
   const MLX = window.MLX || {};   // lib-same.js：商品ID/页面类型/图片归一化/配送判定
 
@@ -469,69 +472,67 @@ const PANEL_CSS = [
     const root = h.shadowRoot.querySelector('.wrap');
     const s = state.scan;
     const v = state.verdict;
-    const dupSku = v?.skuVerdict?.duplicate;
-    const same1 = v?.sameVerdict?.stage1?.duplicate;
     const same2 = v?.sameVerdict?.stage2?.duplicate;
-    const hasMatches = (v?.matches || []).length > 0;
-    const dup = dupSku || same1;
+    const dup = v?.skuVerdict?.duplicate || v?.sameVerdict?.stage1?.duplicate;
 
-    // 集合级结论 badge 颜色：重复=红 / 疑似=琥珀 / 未完成=黄 / 无=绿 / 进行中=灰
-    const level = v?.setVerdict?.level || (dup ? 'dup' : 'pending');
-    const badgeCls = level === 'dup' ? 'badge red' : level === 'ok' ? 'badge green' : level === 'warn' ? 'badge amber' : 'badge gray';
-    const summary = v?.setVerdict?.summary || '识别比对中…（内置SKU库 + 本机库 + 线上底图库）';
+    // 用户定的简易版三色：绿=无同款 / 红=确认同款 / 黄=疑似；灰=处理中
+    const level = v?.setVerdict?.level || 'pending';
+    const badgeCls = level === 'dup' ? 'badge red'
+      : level === 'candidate' || level === 'warn' ? 'badge amber'
+      : level === 'ok' ? 'badge green' : 'badge gray';
+    const summary = v?.setVerdict?.summary || '识别比对中…';
 
-    // v2.1.1 集成唯一集合网格：角度图 + 介绍图（后台已内容级+dHash 去重后落盘）
+    // 处理进程：批次进度 + 本机服务状态
+    const total = v?.batchTotal || 0, done = v?.batchDone || 0;
+    const pct = total > 1 ? Math.round(done / total * 100) : (v?.setVerdict ? 100 : 30);
+    const progress = '<div class="prog"><span>处理进程</span><span class="bar"><i style="width:' + pct + '%"></i></span>' +
+      '<span>' + (total > 1 ? done + '/' + total : (v?.setVerdict ? '完成' : '扫描中')) + '</span></div>';
+
+    // 详情（图片/配对/字段）默认折叠，需要时展开，不跟网页一样堆满
     const gridImgs = [...(s?.images || []), ...(s?.descImages || [])].slice(0, 9).map((u, i) =>
       `<div class="thumb${state.rep === u ? ' sel' : ''}" data-img="${esc(u)}">` +
       `<img src="${esc(u)}" loading="lazy" referrerpolicy="no-referrer">` +
       `<i>${i === 0 ? '代表' : (u === (s?.descImages || [])[0] ? '介绍' : '')}</i></div>`).join('');
-
-    const pairRows = hasMatches ? (v.matches || []).map(x =>
+    const pairRows = (v?.matches || []).map(x =>
       `<div class="pair">` +
-      `<div class="pcell"><div class="mini">${esc(x.kind || '网页图')}</div>` +
+      `<div class="pcell"><div class="mini">${esc(x.kind || '网页图')}${x.confirmed ? ' · 已确认' : ' · 候选'}</div>` +
       (x.query ? `<img src="${esc(x.query)}" referrerpolicy="no-referrer">` : '') + `</div>` +
       `<div class="pcell"><div class="mini">图库 · ${esc(x.title || '候选')}</div>` +
       (x.src ? `<img src="${esc(x.src)}" referrerpolicy="no-referrer">` : '') + `</div>` +
-      `</div>`).join('') : '';
+      `</div>`).join('');
 
     root.innerHTML =
       '<div class="hd">' +
-        '<b>选品排重 · ML同款识别</b><span class="grow"></span>' +
-        '<span class="mini">' + esc(s?.pageType || '') + '</span>' +
-        '<button class="ico" data-act="fold">' + (state.folded ? '□' : '—') + '</button>' +
+        '<b>选品排重 · 同款识别</b><span class="grow"></span>' +
+        '<button class="ico" data-act="fold">' + (state.detail ? '收起' : '详情') + '</button>' +
         '<button class="ico" data-act="close" title="关闭（本页不再弹）">×</button>' +
       '</div>' +
       '<div class="bd">' +
-        '<div class="row"><span class="k">商品ID</span><span class="v mono">' + esc(s?.itemId || '未取到') +
-          '<span class="mini">（计入SKU，与库内同一键）</span></span></div>' +
-        '<div class="row"><span class="k">标题</span><span class="v">' + esc((s?.name || '').slice(0, 100)) + '</span></div>' +
-        '<div class="row"><span class="k">价格</span><span class="v strong">' + (s?.price ? 'MX$' + esc(s.price) : '—') + '</span>' +
-          '<span class="tag ' + (s?.isFull ? 'ok' : 'warn') + '">' + esc(s?.shippingKind || '未知') + '</span></div>' +
-        '<div class="row"><span class="k">卖家</span><span class="v">' + esc(s?.seller || '—') + '</span></div>' +
-        '<div class="row"><span class="k">SKU</span><span class="v mono">' +
-          (v?.skuVerdict?.duplicate
-            ? '<span class="badge red">命中 ' + esc(v.skuVerdict.hits.map(x => x.sku).join('、')) + '</span>'
-            : (v?.skuVerdict?.candidates || []).length
-              ? esc(v.skuVerdict.candidates.map(c => c.sku).join('、')) + '（不在内置库）'
-              : '未识别到') + '</span></div>' +
-        '<div class="row"><span class="k">判定</span><span class="v"><span class="' + badgeCls + '">' + esc(summary) + '</span>' +
-          (same2 && v?.sameVerdict?.stage2?.matched
-            ? '<div class="mini">本机 dHash：距 ' + esc(v.sameVerdict.stage2.matched.distance) + '/64 · ' + esc(v.sameVerdict.stage2.matched.itemId || '') + '</div>'
-            : '') + '</span></div>' +
-        '<div class="sec"><span class="k">集合（唯一化后）：产品图 ' + (s?.imageCounts?.angles ?? 0) +
-          (s?.imageCounts?.descs ? ' + 介绍图 ' + s.imageCounts.descs : '') +
-          (s?.imageCounts?.reviews ? ' + 评论实拍 ' + s.imageCounts.reviews : '') + ' 张' +
-          (s?.dedupRemoved ? ' · 已去重 ' + s.dedupRemoved + ' 张重复' : '') + '</span></div>' +
-        '<div class="thumbs">' + (gridImgs || '<div class="empty">未取到主图</div>') + '</div>' +
-        '<div class="sec"><span class="k">本机去重</span>' + serviceDots(v) + '</div>' +
-        (pairRows ? '<div class="sec"><span class="k">线上底图库命中（网页图 ↔ 图库图）</span></div>' + pairRows : '') +
+        '<div class="row"><span class="k">商品ID</span><span class="v mono strong">' + esc(s?.itemId || '识别中…') + '</span></div>' +
+        '<div class="row"><span class="k">判定</span><span class="v"><span class="' + badgeCls + '">' + esc(summary) + '</span></span></div>' +
+        progress +
+        (state.msg ? '<div class="msg">' + esc(state.msg) + '</div>' : '') +
+        (state.detail ?
+          '<div class="sec"><span class="k">分析图片（去重后 ' + ((s?.imageCounts?.angles || 0) + (s?.imageCounts?.descs || 0) + (s?.imageCounts?.reviews || 0)) + ' 张）</span></div>' +
+          '<div class="thumbs">' + (gridImgs || '<div class="empty">未取到主图</div>') + '</div>' +
+          '<div class="sec"><span class="k">本机去重</span>' + serviceDots(v) + '</div>' +
+          '<div class="row"><span class="k">标题</span><span class="v">' + esc((s?.name || '').slice(0, 100)) + '</span></div>' +
+          '<div class="row"><span class="k">价格</span><span class="v strong">' + (s?.price ? 'MX$' + esc(s.price) : '—') + '</span>' +
+            '<span class="tag ' + (s?.isFull ? 'ok' : 'warn') + '">' + esc(s?.shippingKind || '未知') + '</span></div>' +
+          '<div class="row"><span class="k">SKU</span><span class="v mono">' +
+            (v?.skuVerdict?.duplicate
+              ? '<span class="badge red">命中 ' + esc((v.skuVerdict.hits || []).map(x => x.sku).join('、')) + '</span>'
+              : (v?.skuVerdict?.candidates || []).length
+                ? esc(v.skuVerdict.candidates.map(c => c.sku).join('、')) + '（不在内置库）'
+                : '未识别到') + '</span></div>' +
+          (pairRows ? '<div class="sec"><span class="k">底图库候选（网页图 ↔ 图库图）</span></div>' + pairRows : '')
+          : '') +
         '<div class="acts">' +
           '<button class="btn primary" data-act="save"' + (state.saved || dup ? ' disabled' : '') + '>' +
             (state.saved ? '已收录' : (dup ? '重复·不收录' : '确认收录')) + '</button>' +
           '<button class="btn" data-act="recheck">重判</button>' +
           '<button class="btn" data-act="diff"' + (same2 ? '' : ' disabled') + '>不是同一款</button>' +
         '</div>' +
-        (state.msg ? '<div class="msg">' + esc(state.msg) + '</div>' : '') +
       '</div>';
     root.classList.toggle('folded', state.folded);
     applyPos();
@@ -571,8 +572,18 @@ const PANEL_CSS = [
   async function markDiff() {
     const s = state.scan;
     if (!s) return;
+    // codex P1-6：统一人工否决契约——queryItemId/matchedItemId/matchedImageHash/decision/version
+    const matched = state.verdict?.sameVerdict?.stage2?.matched || {};
     try {
-      await sameApi('WB_SAME_DIFF', { itemId: s.itemId, image: state.rep || s.rep });
+      await sameApi('WB_SAME_DIFF', {
+        queryItemId: s.itemId,
+        matchedItemId: matched.itemId || null,
+        matchedImageHash: matched.hash || matched.imageHash || null,
+        decision: 'not_same',
+        version: 1,
+        itemId: s.itemId, matched: matched.itemId || null,   // 兼容旧服务
+        image: state.rep || s.rep
+      });
       if (state.verdict?.sameVerdict) state.verdict.sameVerdict.stage2 = { duplicate: false };
       state.msg = '已标记为不同产品（写入负样本，不再判同款）';
     } catch (e) {
@@ -600,7 +611,7 @@ const PANEL_CSS = [
     const b = t.closest?.('[data-act]');
     if (!b) return;
     const act = b.getAttribute('data-act');
-    if (act === 'fold') { state.folded = !state.folded; renderPanel(); }
+    if (act === 'fold') { state.detail = !state.detail; renderPanel(); }
     else if (act === 'close') {          // ×：本页关闭不再弹（新导航会重新识别）
       state.closed = true;
       const h = document.getElementById(HOST_ID);
@@ -682,4 +693,25 @@ const PANEL_CSS = [
   // 先把面板建出来（「识别比对中…」占位），后台 complete 注入后马上可感知
   // v2.1.1：仅商品详情页；列表/搜索页静默，不再出现挂在页面上的空面板
   if (PAGE_ITEM) renderPanel();
+
+  /* v2.2.0 SPA 商品切换（另一窗口合并核对指出的遗漏）：
+   * 美客多/目录页在商品间切换用 pushState/replaceState/popstate，URL 变了但不触发 tabs.onUpdated。
+   * 这里监测 URL 变化，换成另一个商品 ID 时通知后台重扫，并把本页面板状态复位。 */
+  let lastHref = location.href;
+  const onSpaChange = () => {
+    if (location.href === lastHref) return;
+    lastHref = location.href;
+    const newItem = MLX.parseItemId ? MLX.parseItemId(location.href) : null;
+    if (!newItem || newItem === PAGE_ITEM) return;
+    try {
+      state.closed = false; state.scan = null; state.verdict = null;
+      state.rep = null; state.saved = false; state.msg = '页面已切换到新商品，重新识别…';
+      renderPanel();
+      chrome.runtime.sendMessage({ type: 'WB_SPA_PRODUCT_CHANGE', productUrl: location.href, itemId: newItem }, () => {});
+    } catch { /* 后台未响应无妨 */ }
+  };
+  const origPush = history.pushState, origReplace = history.replaceState;
+  history.pushState = function (...a) { const r = origPush.apply(this, a); setTimeout(onSpaChange, 0); return r; };
+  history.replaceState = function (...a) { const r = origReplace.apply(this, a); setTimeout(onSpaChange, 0); return r; };
+  window.addEventListener('popstate', () => setTimeout(onSpaChange, 0));
 })();

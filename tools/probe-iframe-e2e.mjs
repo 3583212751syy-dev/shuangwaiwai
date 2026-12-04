@@ -180,7 +180,7 @@ try {
     // v2.0.0 集合级结论：SKU 命中内置库（模拟页 URL 的 MLM 编号恰为真实条目）→
     // 结论为「重复商品 · SKU 命中自有库」；未命中场景才是「疑似同款 · 底图库命中 N 组」
     const t = notices[notices.length - 1].title;
-    assert.match(t, /(发现.*同款|重复商品 · SKU 命中自有库|疑似同款 · 底图库命中)/, '通知标题不是集合级结论：' + t);
+    assert.match(t, /(发现.*同款|重复商品 · SKU 命中自有库|疑似同款 · 底图库(相似候选|命中))/, '通知标题不是集合级结论：' + t);
     assert.ok(st.skuVerdict, 'v2.0.0 结果必须带 skuVerdict（SKU 判重并入后台）');
     assert.equal(notices[notices.length - 1].noticeSent, true);
   });

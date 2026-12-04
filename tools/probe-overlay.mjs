@@ -49,12 +49,16 @@ try{
     const p=window.__wbPanel();
     return {reply:out,exists:p?.exists,text:p?.text,imgs:p?.imgs};
   })()`);
-  ok('① 有同款：Shadow DOM 浮窗自动浮现，网页图↔图库图成对出现',()=>{
+  ok('① 有同款：Shadow DOM 浮窗自动浮现，简易三色结论卡即时可见',()=>{
     assert.equal(r1.reply?.ok,true);
     assert.equal(r1.exists,true);
-    assert.equal(r1.imgs,4,'配对图数不对（探针页无真实产品图，网格为 0）');
-    assert.match(r1.text,/疑似同款|命中 2 组/);
-    assert.match(r1.text,/商品多角度图|买家评论实拍图/);
+    assert.match(r1.text,/疑似同款|命中 2 组/);   // v2.2.0 简易版：详情默认折叠，配对图需点「详情」展开
+  });
+  // v2.2.0：点「详情」展开后才渲染配对图（简易版默认只显示 ID/判定/进程）
+  const r1d=await c.eval(`(function(){ const h=document.getElementById('__wb_host__'); h.shadowRoot.querySelector('[data-act="fold"]').click(); const p=window.__wbPanel(); return {imgs:p.imgs,text:p.text} })()`);
+  ok('①b 展开详情：网页图↔图库图成对出现',()=>{
+    assert.equal(r1d.imgs,4,'展开后配对图数不对');   // 2 组配对 × 左右各 1 张 = 4
+    assert.match(r1d.text,/商品多角度图|买家评论实拍图/);
   });
   // 触发无同款浮层
   const r2=await c.eval(`(function(){
@@ -70,9 +74,9 @@ try{
     assert.match(r2.text,/未发现重复|没有找到/);
     assert.equal(r2.imgs,0,'无同款时应无配对图');
   });
-  // 折叠按钮（可随时收起浮窗）
-  const r3=await c.eval(`(function(){ const h=document.getElementById('__wb_host__'); const b=h.shadowRoot.querySelector('[data-act="fold"]'); b.click(); return window.__wbPanel().folded })()`);
-  ok('③ 浮窗可随时折叠收起',()=>{ assert.equal(r3,true); });
+  // 详情按钮（v2.2.0 简易版：点「详情」展开后再点收起）
+  const r3=await c.eval(`(function(){ const h=document.getElementById('__wb_host__'); const b=h.shadowRoot.querySelector('[data-act="fold"]'); b.click(); return h.shadowRoot.querySelector('.wrap').innerText.slice(0,120) })()`);
+  ok('③ 详情可随时收起（简易版默认只显示判定）',()=>{ assert.ok(r3 && !/商品多角度图/.test(r3)); });
   // iframe 承载
   const r4=await c.eval(`(function(){
     let out=null;

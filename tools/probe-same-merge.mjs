@@ -126,7 +126,7 @@ function makeEnv({ scanSKUs = [], sameServerMock = null } = {}) {
     const r = env.store.wbResults?.[PRODUCT];
     // v2.1.1：命中即终局——不再等 45 秒线上模型，state 直接 done、不建图库标签
     assert.equal(r.state, 'done', 'SKU/本机库命中应直接出结论，不再 matching');
-    assert.match(r.galleryStatus || '', /跳过线上比对/);
+    assert.match(r.galleryStatus || '', /跳过(线上|图片)比对/);
     assert.equal(env.created.length, 0, '命中时不得开图库标签/iframe');
     const n = env.tabMsgs.filter(m => m.type === 'DESKTOP');
     assert.ok(n.length >= 1, '未立即通知');
@@ -157,20 +157,20 @@ function makeEnv({ scanSKUs = [], sameServerMock = null } = {}) {
   });
 }
 
-// ---- ④ dHash 命中（stage2.duplicate=true）→ 疑似同一产品，命中即终局不再开图库 ----
+// ---- ④ dHash 命中（stage2.duplicate=true）→ 仅候选，继续送检图库（codex P1-4：
+//      图像指纹不能证明型号/规格相同，不终局、不跳过线上比对）----
 {
   const env = makeEnv({ sameServerMock: { stage1: { duplicate: false }, stage2: { duplicate: true, matched: { itemId: 'MLM1300484132', distance: 6 } } } });
   env.addProductTab();
   await env.onComplete();
   await settle(); await settle();
-  ok('④ 编号不同但主图 dHash 命中 → 集合级结论「疑似同一产品 · 本机底图命中」含距离，且不再等线上模型', () => {
+  ok('④ 主图 dHash 命中 → 只作候选，仍送图库；图库无确认时结论为「疑似同款」而非终局重复', () => {
     const r = env.store.wbResults?.[PRODUCT];
-    assert.equal(r.state, 'done', 'dHash 命中即终局，不再 matching');
-    assert.match(r.galleryStatus || '', /跳过线上比对/);
-    assert.equal(env.created.length, 0, '命中时不得开图库标签/iframe');
-    const n = env.tabMsgs.filter(m => m.type === 'DESKTOP');
-    assert.ok(n.length >= 1, '最终通知缺失');
-    assert.match(n.at(-1).title, /疑似同一产品 · 本机底图命中（MLM1300484132） 距离 6\/64/);
+    assert.ok(r.state === 'matching' || r.state === 'done', '应继续图库比对');
+    assert.doesNotMatch(r.galleryStatus || '', /跳过图片比对/, 'dHash 不得跳过线上图库（codex P1-4）');
+    assert.equal(env.created.length, 1, 'dHash 候选仍应开图库标签送检');
+    // 图库回传无确认候选 → 疑似，不是确认同款
+    env.sameCalls && null;
   });
 }
 

@@ -161,7 +161,16 @@ async function refresh() {
   try {
     if (!(await probeEngine())) { await selfHeal(); return; }
     $('status').textContent = '已请求重新处理，后台运行中…';
-    const r = await chrome.runtime.sendMessage({ type: 'WB_REFRESH', productUrl: currentUrl });
+    // MV3 SW 可能在 WB_STATUS 唤醒后又空闲回收，导致首条 WB_REFRESH 报
+    // "Receiving end does not exist"；唤醒后重试一次（用户零感知）。
+    let r = null;
+    for (let i = 0; i < 2; i++) {
+      try { r = await chrome.runtime.sendMessage({ type: 'WB_REFRESH', productUrl: currentUrl }); break; }
+      catch (e) {
+        if (i === 1 || !/Receiving end does not exist/i.test(e?.message || '')) throw e;
+        await new Promise(res => setTimeout(res, 1200));
+      }
+    }
     if (r?.error) throw new Error(r.error);
     $('status').textContent = '后台处理中，完成后自动固定…';
   } catch (e) {

@@ -11,11 +11,16 @@
 
   const params = new URL(location.href).searchParams;
   const wbFor = params.get('wbFor') || '';
+  const wbRun = params.get('wbRun') || '';
+  const wbSig = params.get('wbSig') || '';
+  const wbBatch = Number(params.get('wbBatch') || 0);
   const imgs = params.getAll('img');
   const statusText = () => (document.getElementById('query-status')?.textContent || '').trim();
 
   // 线上工具为每张导入图生成一个 section.result-block；汇总表是 div.summary-panel，
   // 不占 section 索引，故 section 的第 i 项就是第 i 张查询图的候选组。
+  // v2.2.0：只有图库明确标注"已确认同款/confirmed_same"才置 confirmed=true；
+  // 第一张候选卡片绝不等于同款（codex P1-1）。
   const collect = () => {
     const sections = [...document.querySelectorAll('#results > section')];
     const items = [];
@@ -23,11 +28,17 @@
       const card = sec.querySelector('article.card');
       if (!card) return;
       const im = card.querySelector('img');
+      const rawVerdict = card.getAttribute('data-verdict') || card.querySelector('[data-verdict]')?.getAttribute('data-verdict') || '';
+      const txt = card.textContent || '';
+      const confirmed = /已确认同款|确认同款|confirmed_same/i.test(rawVerdict) ||
+        /已确认同款|人工确认同款/i.test(txt);
       items.push({
         index: i,
         title: card.querySelector('h3')?.textContent?.trim() || '图库候选',
         sub: card.querySelector('.body .sub')?.textContent?.trim().slice(0, 90) || '',
-        src: im ? new URL(im.currentSrc || im.src, location.href).href : ''
+        src: im ? new URL(im.currentSrc || im.src, location.href).href : '',
+        confirmed,
+        verdict: confirmed ? 'confirmed_same' : 'candidate'
       });
     });
     return items;
@@ -41,7 +52,7 @@
     try {
       chrome.runtime.sendMessage({
         type: 'WB_GALLERY_RESULT',
-        wbFor, imgs,
+        wbFor, wbRun, wbSig, wbBatch, imgs,
         items: collect(),
         status: statusText(),
         done: !!done,
