@@ -1,10 +1,26 @@
 {
   "version": "1.0",
-  "last_sync": "2026-12-04T01:25:00Z",
-  "last_commit": "54468a2",
-  "last_actor": "wokebuddy",
+  "last_sync": "2026-12-04T02:12:41.782Z",
+  "last_commit": "ed0f6409c92c754e9a584c2ae633eecfe7f4bb44",
+  "last_actor": "workbuddy",
   "active_tasks": [],
   "completed_tasks": [
+    {
+      "ai_name": "workbuddy",
+      "task": "排重插件 v2.2.0：按 codex 2026-12-04 审查 9 项 + 另一窗口合并遗漏 6 项逐条修复",
+      "files_changed": [
+        "edge-extension/background.js",
+        "edge-extension/content.js",
+        "edge-extension/gallery-observer.js",
+        "edge-extension/popup.js",
+        "edge-extension/manifest.json",
+        "edge-extension/README.md",
+        "same-service/（新增：server/same_item_server.py + install_edge.ps1/start_server.bat）",
+        "tools/probe-v220-codex.mjs（新增 14 项）"
+      ],
+      "completed_at": "2026-12-04T02:12:41.792Z",
+      "result": "codex 9 项全修：四态判定(confirmed_same/candidate/no_match/incomplete)、候选不伪装同款、失败优先、介绍图真实送检+分批守恒、dHash 仅候选不终局、runId/wbSig 回包校验、SKU 秒回不等本机服务、完整字节SHA、列表页item_id门卫、content顶层const重复注入幂等。合并遗漏：8799 服务源码+启动脚本迁入 same-service/、SPA pushState/replaceState/popstate 监听、安装脚本不再指向停用 ext/、人工否决契约(queryItemId/matchedItemId/matchedImageHash/decision/version)与服务端对齐。用户可视化要求：简易三色面板（绿无同款/红同款/黄疑似），默认只显示商品ID/判定/处理进程，点详情展开。修复本人引入的 content 幂等守卫误删监听器 bug（e2e 重扫根因）。回归：12 组探针全绿。product-image-match HEAD=ed0f640。修正 board.last_commit 从错误的 54468a2 到实际 HEAD。"
+    },
     {
       "ai_name": "wokebuddy",
       "task": "ML同款识别归一：按用户选 A 把 ml-same-item 的差异并入 product-image-match，重复识别逻辑不再维护",
@@ -113,7 +129,7 @@
       "level": "notice",
       "created_at": "2026-12-03T04:10:32.099Z",
       "owner": "wokebuddy",
-      "status": "resolved_by_merge",
+      "status": "resolved_by_v220",
       "scope": "蓝鲸BI 内嵌「ML 同款识别」面板源码",
       "message": "该面板（商品ID/标题/价格/判断/产品图N张去重后/确认同款/重判/不是同一款按钮）在仓库全部分支（master/fix-product-match-reliability/imageai/colorforge/product-image-match）及常见本地目录均未找到源码，疑似制作窗口未按规上传 git。请制作窗口尽快补传，以便与排重插件对齐判定口径与图片去重逻辑（插件 v1.0.7 已实现 SHA-256 内容级去重，可复用）。",
       "resolved_note": "ML 同款识别源码已从本机 D:/ai-tools/ml-same-item 并入 product-image-match 分支 v2.1.0（lib/content 逻辑入库），制作窗口后续改动请合入该分支。"
