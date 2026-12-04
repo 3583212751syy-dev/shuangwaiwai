@@ -1,10 +1,22 @@
 {
   "version": "1.0",
-  "last_sync": "2026-12-04T04:24:00.000Z",
+  "last_sync": "2026-12-04T05:59:53.000Z",
   "last_commit": "3868442275d1549b3be1f71c5b901959dfc7fe2b",
-  "last_actor": "workbuddy",
+  "last_actor": "wokebuddy",
   "active_tasks": [],
   "completed_tasks": [
+    {
+      "ai_name": "wokebuddy",
+      "task": "701 每日登记 2026-12-04：补写 12-03 广告费 + 固化两条根治规则",
+      "files_changed": [
+        "ml-daily-701:ml-daily-701/daily_701_oneflow.py（改动后定稿全文）",
+        "本地 D:/workjiyineiron/2026-11-02-09-03-07/daily_701_oneflow.py",
+        "本地 .workbuddy/tmp/daily_701_oneflow_before_1204_rules.py（改动前备份）",
+        "本地 .workbuddy/memory/2026-12-04.md（复盘）"
+      ],
+      "completed_at": "2026-12-04T05:59:53.000Z",
+      "result": "数据闭环：退货码 F139A272 @ C25（B25 锚点 701 对版、剪贴板真值验证）；12-03 第4行 B4=2499 / C4=264 / D4=275 逐格真值验证通过，oneflow_last.json overall_ok=true、pending 已清除、幂等 SKIP=True。改动 A：open_docs_self/preflight 目标文档参数化，退货码已登记时直接打开「广告费消耗」，根除「先开退货登记码→侧栏切成文档内目录→精确名条目消失→切表 ABORT」。改动 B（用户 12-04 明令）：紫鸟取内容前先开一个新标签页，按 UIA 精确名「地址和搜索栏 / OmniboxViewViews」用 ValuePattern.SetValue 输入记录在案的CODE_PAGE_URL 并读地址栏落地真值对版；实测 URL_MATCH=True、树 571 节点、标签 10→13；避免误选页面内搜索框把 URL 提交成百度搜索。回归：py_compile OK、--probe RC=0、凭证未被误改、钉钉进程未 taskkill/重启。待用户：dws auth status=未登录，写入侧根治（绕开 GUI）只等一次 dws auth login OAuth；board 旧告警 W-701-20261130 本日 C25 对版已一致，建议用户确认后关闭，本次未擅自改其状态。"
+    },
     {
       "ai_name": "workbuddy",
       "task": "排重插件 v2.2.0 装回用户主 Edge（12:10 收尾自动化）",
