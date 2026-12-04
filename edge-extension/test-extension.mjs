@@ -232,4 +232,30 @@ for (const url of [
 await new Promise(resolve => setImmediate(resolve));
 ok('后台导航只触发商品详情页识别', () => assert.deepEqual(scans, [productUrl]));
 
+context.AbortController = AbortController;
+context.setTimeout = setTimeout;
+context.clearTimeout = clearTimeout;
+const image = 'https://http2.mlstatic.com/D_NQ_NP_123456-MLM987654321_012026-O.jpg';
+const missing = image.replace('123456', '654321');
+const requested = [];
+context.recordPicture = url => {
+  requested.push(url);
+  if (url === image.replace('-O.', '-I.')) return 'fixture-sample';
+  throw new Error('Image unavailable');
+};
+context.recordCompare = body => {
+  assert.equal(body.samples[image], 'fixture-sample');
+  return { checked: 1, librarySize: 2, matches: [] };
+};
+vm.runInContext(
+  "pictureSample = async url => recordPicture(url); sameService = async (path, body) => " +
+  "path === '/api/check' ? { stage1: { duplicate: false } } : recordCompare(body)", context);
+context.inputImages = [image, missing];
+const partial = await vm.runInContext('sameCheck({ images: inputImages })', context);
+ok('只补读失败图片，保留已经完成的部分结果', () => {
+  assert.deepEqual(requested, [image, missing, image.replace('-O.', '-I.'), missing.replace('-O.', '-I.')]);
+  assert.equal(partial.checked, 1);
+  assert.equal(partial.imageError, '已比对 1/2 张网页图，本轮已结束');
+});
+
 console.log('ALL PASS', pass);
