@@ -33,6 +33,8 @@ from urllib.parse import urlparse, parse_qs
 import numpy as np
 from PIL import Image
 
+from visual_gallery import VisualGallery
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 项目根，非 server/ 目录
 DATA = os.path.join(ROOT, "data")
 IMGDIR = os.path.join(DATA, "images")
@@ -324,6 +326,7 @@ INDEX_NAME = "gallery-index.json"
 MAX_QUERY_IMAGES = 12
 _gallery = {}
 _gallery_folder = None
+_visual_gallery = None
 _gallery_workers = ThreadPoolExecutor(max_workers=12)
 
 
@@ -357,7 +360,7 @@ def build_gallery_index(archive):
 
 
 def load_gallery():
-    global _gallery, _gallery_folder
+    global _gallery, _gallery_folder, _visual_gallery
     index = Path(DATA) / INDEX_NAME
     if not index.is_file():
         return
@@ -366,6 +369,10 @@ def load_gallery():
     if not _gallery_folder.is_dir():
         return
     _gallery = {str(i): item for i, item in enumerate(document["items"])}
+    try:
+        _visual_gallery = VisualGallery(_gallery_folder.parent, _gallery)
+    except (ImportError, OSError, ValueError, RuntimeError) as error:
+        print("Gallery visual model unavailable: %s" % error)
 
 
 def is_market_image(url):
@@ -413,6 +420,7 @@ def compare_gallery(payload):
         result["imageError"] = "页面没有可比对的美客多商品图片"
         return result
 
+    visual_samples = {}
     samples = payload.get("samples")
     if isinstance(samples, dict):
         fingerprints = {}
@@ -421,7 +429,9 @@ def compare_gallery(payload):
             if not isinstance(sample, str) or len(sample) > 128 * 1024:
                 continue
             try:
-                fingerprints[url] = int(dhash_hex(base64.b64decode(sample, validate=True)), 16)
+                raw = base64.b64decode(sample, validate=True)
+                fingerprints[url] = int(dhash_hex(raw), 16)
+                visual_samples[url] = raw
             except (OSError, ValueError):
                 continue
     else:
@@ -440,6 +450,7 @@ def compare_gallery(payload):
     negatives = {(p.get("b"), p.get("hash")) for p in neg_pairs() if p.get("a") == item_id}
     recorded = [(iid, raw_hash, int(raw_hash, 16)) for iid, raw_hash in _hashes
                 if iid != item_id and (iid, raw_hash) not in negatives]
+    negated_hashes = {p.get("hash") for p in neg_pairs() if p.get("a") == item_id}
     candidates = []
     result["checked"] = len(fingerprints)
     for query, fingerprint in fingerprints.items():
@@ -458,6 +469,24 @@ def compare_gallery(payload):
                                              "distance": distance, "matchedImageHash": raw_hash,
                                              "matched": {"itemId": iid, "title": record.get("title"),
                                                          "url": record.get("url")}})
+    if visual_samples and _visual_gallery is not None:
+        excluded = {key for key, entry in _gallery.items()
+                    if format(entry["hash"], "016x") in negated_hashes}
+        if not any(match.get("confirmed") for _, _, match in candidates):
+            try:
+                for query, key, score in _visual_gallery.candidates(visual_samples, excluded):
+                    entry = _gallery[key]
+                    candidates.append((9 + (1 - score), key, {
+                        "query": query, "title": entry["title"], "libraryId": key,
+                        "distance": 9 + (1 - score), "hash": format(entry["hash"], "016x"),
+                        "confirmed": False, "visualScore": round(score, 3),
+                        "sub": "视觉相似候选 · 待人工核对"
+                    }))
+            except (OSError, ValueError, RuntimeError) as error:
+                print("Gallery visual query failed: %s" % error)
+                result["imageError"] = "视觉检索未完成"
+    elif visual_samples and not candidates and _visual_gallery is None:
+        result["imageError"] = "视觉模型不可用，本轮仅检查图片指纹"
     seen = set()
     for _, key, match in sorted(candidates, key=lambda hit: (hit[0], hit[1], hit[2]["query"])):
         if key not in seen:
