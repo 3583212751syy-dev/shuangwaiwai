@@ -13,6 +13,7 @@ ML 同款识别 - 本机服务
 依赖：Pillow, numpy（本机已装）
 启动：python same_item_server.py
 """
+import argparse
 import csv
 import io
 import json
@@ -402,6 +403,14 @@ class H(BaseHTTPRequestHandler):
 
 
 def main():
+    global DATA, IMGDIR, ITEMS, NEG
+    parser = argparse.ArgumentParser(description="Run the local ML same-item service.")
+    parser.add_argument("--data-dir", default=DATA, help="Existing or new data directory")
+    args = parser.parse_args()
+    DATA = os.path.abspath(args.data_dir)
+    IMGDIR = os.path.join(DATA, "images")
+    ITEMS = os.path.join(DATA, "items.jsonl")
+    NEG = os.path.join(DATA, "negative.json")
     load()
     print("ML 同款识别服务  http://127.0.0.1:%d  items=%d hashes=%d" % (PORT, len(_items), len(_hashes)))
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

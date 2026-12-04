@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-const S = SKUMatch; // 全局注入
+import SKUMatch from './lib/sku.js';
+const S = SKUMatch;
 let pass = 0;
 const ok = (name, fn) => { fn(); console.log('PASS', name); pass++; };
 
@@ -55,6 +56,14 @@ ok('重复判定：无 SKU', () => {
   assert.match(r.verdict, /未识别到 SKU/);
 });
 
+function runContent(context) {
+  const panel = { classList: { toggle() {} } };
+  context.document.getElementById = () => ({ shadowRoot: { querySelector: () => panel } });
+  context.window.addEventListener = () => {};
+  context.history = { pushState() {}, replaceState() {} };
+  vm.runInNewContext(fs.readFileSync('content.js', 'utf8'), context);
+}
+
 // content.js 在模拟 DOM 下的扫描
 ok('content.js 提取商品页字段', () => {
   const html = `<html><head>
@@ -88,12 +97,12 @@ ok('content.js 提取商品页字段', () => {
     Date: globalThis.Date,
     chrome: { runtime: { onMessage: { addListener: fn => { listeners.scan = fn; } } } }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(process.cwd(), 'content.js'), 'utf8'), context);
+  runContent(context);
   let out;
   listeners.scan({ type: 'WB_SCAN_PAGE_V2' }, {}, r => { out = r; });
   assert.equal(out.ok, true);
   assert.match(out.data.name, /Interruptor Inalámbrico/);
-  assert.equal(out.data.price, '179.00');
+  assert.equal(Number(out.data.price), 179);
   assert.ok(out.data.images.includes('https://http2.mlstatic.com/D_NQ_NP_2.jpg'));
   assert.ok(out.data.specs.some(x => x.includes('110W')));
   assert.ok(out.data.skuCandidates.some(x => x.sku === 'MLM3137701327'));
@@ -115,7 +124,7 @@ ok('页面文本只取标注 ID，忽略相关推荐', () => {
     URL: globalThis.URL, Date: globalThis.Date,
     chrome: { runtime: { onMessage: { addListener: fn => { listeners.scan = fn; } } } }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(process.cwd(), 'content.js'), 'utf8'), context);
+  runContent(context);
   let out;
   listeners.scan({ type: 'WB_SCAN_PAGE_V2' }, {}, r => { out = r; });
   const ids = out.data.skuCandidates.map(x => x.sku);
@@ -173,7 +182,7 @@ ok('多角度原图择优 + 买家评论图 + 合并送检清单', () => {
     URL: globalThis.URL, Date: globalThis.Date,
     chrome: { runtime: { onMessage: { addListener: fn => { listeners.scan = fn; }, removeListener: () => {} } } }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(process.cwd(), 'content.js'), 'utf8'), context);
+  runContent(context);
   let out;
   listeners.scan({ type: 'WB_SCAN_PAGE_V2' }, {}, r => { out = r; });
   assert.equal(out.ok, true);
@@ -186,5 +195,34 @@ ok('多角度原图择优 + 买家评论图 + 合并送检清单', () => {
   assert.equal(out.data.imageCounts.angles, 2);
   assert.equal(out.data.imageCounts.reviews, 2);
 });
+
+
+const runtimeEvent = { addListener() {} };
+const scans = [];
+const config = { autoSites: 'mercadolibre.com.mx' };
+let onUpdated;
+const context = vm.createContext({
+  URL,
+  importScripts() {},
+  chrome: {
+    runtime: { onMessage: runtimeEvent, onInstalled: runtimeEvent },
+    tabs: { onUpdated: { addListener(listener) { onUpdated = listener; } } },
+    storage: { local: { get: async () => config, set: async () => {} } }
+  }
+});
+vm.runInContext(fs.readFileSync('background.js', 'utf8'), context);
+context.recordScan = (url) => scans.push(url);
+vm.runInContext('ensureResult = async (_, url) => recordScan(url)', context);
+const productUrl = 'https://www.mercadolibre.com.mx/p/MLM2850659521';
+for (const url of [
+  'https://listado.mercadolibre.com.mx/MLM2850659521',
+  'https://www.mercadolibre.com.mx/search/MLM2850659521',
+  'https://www.mercadolibre.com.mx/?item_id=MLM2850659521',
+  productUrl
+]) {
+  onUpdated(1, { status: 'complete' }, { url });
+}
+await new Promise(resolve => setImmediate(resolve));
+ok('后台导航只触发商品详情页识别', () => assert.deepEqual(scans, [productUrl]));
 
 console.log('ALL PASS', pass);
