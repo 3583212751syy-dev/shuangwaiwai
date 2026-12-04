@@ -446,7 +446,8 @@ def compare_gallery(payload):
         for key, entry in _gallery.items():
             distance = (fingerprint ^ entry["hash"]).bit_count()
             if distance <= DUP_THRESHOLD:
-                candidates.append((distance, key, {"query": query, "title": entry["title"], "sub": "图片指纹距离 %d/64" % distance}))
+                candidates.append((distance, key, {"query": query, "title": entry["title"],
+                                    "libraryId": key, "distance": distance, "sub": "图片指纹距离 %d/64" % distance}))
         for iid, raw_hash, known_hash in recorded:
             distance = (fingerprint ^ known_hash).bit_count()
             if distance <= DUP_THRESHOLD:

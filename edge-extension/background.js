@@ -132,9 +132,10 @@ async function sameCheck(data) {
     const sku = await sameService('/api/check', { itemId });
     if (sku.stage1?.duplicate) return { available: true, ...sku };
     const compareImages = uniqueImages(data).filter(isMarketImage);
+    const requested = compareImages.slice(0, 36);
     const samples = {};
     const controller = new AbortController();
-    const views = compareImages.slice(0, 12).map(async url => {
+    const views = requested.map(async url => {
       try { samples[url] = await pictureSample(url, controller.signal); }
       catch { /* 服务端记录未取到的图片 */ }
     });
@@ -146,8 +147,27 @@ async function sameCheck(data) {
     } finally {
       clearTimeout(deadline);
     }
-    const comparison = await sameService('/api/compare', { itemId, compareImages, samples });
-    return { available: true, ...comparison };
+    const batches = [];
+    for (let offset = 0; offset < Math.max(1, requested.length); offset += 12) {
+      const images = requested.slice(offset, offset + 12);
+      const batchSamples = Object.fromEntries(images.filter(url => samples[url]).map(url => [url, samples[url]]));
+      batches.push(sameService('/api/compare', { itemId, compareImages: images, samples: batchSamples }));
+    }
+    const settled = await Promise.allSettled(batches);
+    const comparisons = settled.filter(batch => batch.status === 'fulfilled').map(batch => batch.value);
+    if (!comparisons.length) throw settled[0].reason;
+    const newlyRecorded = comparisons.find(batch => batch.stage1?.duplicate);
+    if (newlyRecorded) return { available: true, ...newlyRecorded };
+    const checked = comparisons.reduce((count, batch) => count + batch.checked, 0);
+    const librarySize = Math.max(...comparisons.map(batch => batch.librarySize));
+    const stage2 = comparisons.map(batch => batch.stage2).filter(hit => hit?.duplicate)
+      .sort((a, b) => a.distance - b.distance)[0];
+    const pairs = comparisons.flatMap(batch => batch.matches || []).sort((a, b) => a.distance - b.distance);
+    const matches = [...new Map(pairs.reverse().map(pair => [pair.libraryId, pair])).values()]
+      .sort((a, b) => a.distance - b.distance).slice(0, 5);
+    const imageError = !checked ? comparisons[0].imageError :
+      checked < compareImages.length ? '已比对 ' + checked + '/' + compareImages.length + ' 张网页图' : '';
+    return { available: true, checked, librarySize, stage2, matches, imageError };
   } catch (e) {
     return { available: false, error: String(e?.message || e), stage1: { duplicate: false }, stage2: { duplicate: false } };
   }
@@ -324,7 +344,7 @@ async function scanTab(tabId) {
 }
 
 const running = new Map();
-const RESULT_VERSION = 3;
+const RESULT_VERSION = 4;
 
 async function ensureResult(tabId, productUrl, force) {
   const config = await cfg();
