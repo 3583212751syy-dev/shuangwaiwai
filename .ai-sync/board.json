@@ -1,10 +1,22 @@
 {
   "version": "1.0",
-  "last_sync": "2026-12-04T02:12:41.782Z",
+  "last_sync": "2026-12-04T03:16:28.736Z",
   "last_commit": "ed0f6409c92c754e9a584c2ae633eecfe7f4bb44",
   "last_actor": "workbuddy",
   "active_tasks": [],
   "completed_tasks": [
+    {
+      "ai_name": "workbuddy",
+      "task": "通知窗修复(缩小+可拖+空闲阈值) + codex/Marvis 接入真值核查 + 12:10 收尾自动化",
+      "files_changed": [
+        "C:/Users/Administrator/.workbuddy/desktop_notify.py（空闲阈值 180s→1800s，备份 .bak-20261204）",
+        "C:/Users/Administrator/.workbuddy/desktop_pet.py（窗口 430×108→300×62，备份 .bak-20261204）",
+        "work/uia_edge_reload.py（Edge 扩展页 UIA 焦点链探针，未成功加载）",
+        "workspace/.workbuddy/memory/2026-12-04.md（追加 11:09 反馈与接入真值）"
+      ],
+      "completed_at": "2026-12-04T03:16:28.737Z",
+      "result": "用户反馈：①任务进行时通知窗消失——根因上一轮提前 done + notify 空闲阈值 180s 误判看屏不动为没用电脑(skip_log idle=343s 实证)，已补弹通知+阈值放宽 1800s；桌宠缩小到 300×62(GetWindowRect 真值核验)且保留拖动。②真机核查发现用户主 Edge(pdf 6172) Default profile 里根本没有排重插件(不是旧版是未安装)——上一轮\"加载的还是旧版\"说法错误；GUI 加载卡在 Chromium UIA 全树遍历，GetFocusedControl()+Tab 焦点链能读到扩展页按钮但执行时机不稳，已建 12:10 一次性自动化(id c012cc63)处理安装+核验。③codex CLI(C:/Users/Administrator/.codex/plugins/.plugin-appserver/codex.exe, v0.164.0-alpha) 有 exec/review 但 doctor 报 provider endpoints unreachable，exec 180s 超时无报告——当前网络不可用，未谎报接入成功；Marvis(D:/marvis) 的 MarvisMCP 走 stdin 内部 IPC，无开放给外部 AI 的代码审查接口，无法直接命令行接入。"
+    },
     {
       "ai_name": "workbuddy",
       "task": "排重插件 v2.2.0：按 codex 2026-12-04 审查 9 项 + 另一窗口合并遗漏 6 项逐条修复",
@@ -144,6 +156,25 @@
       "message": "分支 ml-same-item 是本窗口的独立插件（美客多商品页浮层，配合本机 8799 服务做 SKU 去重+主图 dHash）；分支 product-image-match 的 edge-extension 是另一窗口的排重插件（SKU 集合级判定+SHA-256 图片去重，board 已记「查同款判定以本插件为准」）。两者功能重叠、判定口径不同，请用户决定保留哪一套或如何分工，避免两套同时上线导致同一商品得出不同结论。",
       "resolved_at": "2026-12-04T01:25:00Z",
       "resolution": "用户 2026-12-04 选 A：只保留一套。识别逻辑以 product-image-match 的 edge-extension(v2.1.1) 为准；ml-same-item 分支归档（DEPRECATED.md），其独有部分（46 列利润表落表管线）已并入 profit-sheet/ commit 5365fd6。"
+    },
+    {
+      "id": "W-edge-plugin-not-installed-20261204",
+      "level": "warn",
+      "owner": "workbuddy",
+      "status": "pending",
+      "created_at": "2026-12-04T03:16:28.737Z",
+      "scope": "用户主 Edge 未安装排重插件 v2.2.0",
+      "message": "真机核验 Default/Secure Preferences 无排重插件条目；GUI 加载不稳定。12:10 自动化(id c012cc63)负责安装+核验，若失败如实报告不谎报。",
+      "resolved_by": "c012cc63@12:10"
+    },
+    {
+      "id": "W-codex-network-20261204",
+      "level": "info",
+      "owner": "workbuddy",
+      "status": "blocked_external",
+      "created_at": "2026-12-04T03:16:28.737Z",
+      "scope": "codex CLI 网络不可达",
+      "message": "codex doctor: one or more required provider endpoints are unreachable over HTTP。exec 180s 超时无输出。非参数问题，待网络恢复后重试。Marvis 无外部代码审查接口。"
     }
   ],
   "agents": {
@@ -164,11 +195,11 @@
       "last_active": ""
     },
     "marvis": {
-      "status": "idle",
+      "status": "internal_only",
       "last_active": ""
     },
     "codex": {
-      "status": "idle",
+      "status": "blocked_network",
       "last_active": ""
     }
   }
