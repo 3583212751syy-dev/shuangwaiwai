@@ -95,11 +95,17 @@ async function sameService(path, body) {
     throw e;
   } finally { if (timer) clearTimeout(timer); }
 }
+/* v2.3.2：图源白名单与 service 端 IMAGE_HOSTS 保持一致。原实现只放行 https 且无端口的
+ * mlstatic.com，把 mercadolibre 媒体域与 http 老图源全挡在比对之外，是"图进不来"的根因之一。 */
+const MARKET_IMAGE_HOSTS = ['mlstatic.com', 'mercadolibre.com', 'mercadolivre.com.br'];
 function isMarketImage(value) {
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
-      (url.hostname === 'mlstatic.com' || url.hostname.endsWith('.mlstatic.com'));
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+    if (url.username || url.password) return false;
+    if (url.port && url.port !== '80' && url.port !== '443') return false;
+    const host = url.hostname.toLowerCase();
+    return MARKET_IMAGE_HOSTS.some(allowed => host === allowed || host.endsWith('.' + allowed));
   } catch {
     return false;
   }
@@ -110,8 +116,13 @@ async function pictureSample(url, signal) {
   if (!response.ok) throw new Error('读取图片失败');
   const blob = await response.blob();
   if (blob.size > 8 * 1024 * 1024) throw new Error('图片过大');
+  if (blob.type && !/^image\//i.test(blob.type)) throw new Error('不是图片');
   const image = await createImageBitmap(blob);
   try {
+    /* v2.3.2 SHA 双键去重第一键：对原始字节算 SHA-256，同一张图换 URL/带尺寸参数也认作同图。
+     * 旧实现退回 URL 级去重，同一张主图常以 ?w=1600&h=800 等多个形态重复进入比对，白占名额。 */
+    const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+    const sha = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
     const scale = Math.min(1, 256 / Math.max(image.width, image.height));
     const canvas = new OffscreenCanvas(Math.max(1, Math.round(image.width * scale)),
                                       Math.max(1, Math.round(image.height * scale)));
@@ -120,10 +131,44 @@ async function pictureSample(url, signal) {
     const bytes = new Uint8Array(await reduced.arrayBuffer());
     let binary = '';
     for (const byte of bytes) binary += String.fromCharCode(byte);
-    return btoa(binary);
+    return { b64: btoa(binary), sha };
   } finally {
     image.close();
   }
+}
+
+/* v2.3.2 采样：旧实现用一个 AbortController 给全部图片套 4 秒整批 deadline，
+ * 网络稍慢就整批被 abort，真实日志里大量 1/19、2/16 的采样率就是这么来的。
+ * 现在改为「单图超时 + 并发上限 + 整轮预算」三件套：慢图只牺牲自己，不再连坐整批。 */
+const SAMPLE_LIMIT = 60;          // 一次商品最多送检图片数（与 service MAX_TOTAL_IMAGES 同步）
+const SAMPLE_CONCURRENCY = 6;     // 并发下载数：过高会互相抢带宽，反而拉长整轮
+const SAMPLE_TIMEOUT_MS = 3000;   // 单张图下载+解码超时
+const SAMPLE_BUDGET_MS = 20000;   // 整轮采样预算上限
+
+async function sampleImages(urls) {
+  const samples = {};        // url -> base64 jpeg
+  const bySha = new Map();   // sha256 -> 首次出现的 url（同图只送一张）
+  let cursor = 0;
+  const started = now();
+  const budget = Math.min(SAMPLE_BUDGET_MS, 4000 + 350 * urls.length);
+  async function worker() {
+    while (cursor < urls.length) {
+      const url = urls[cursor++];
+      if (now() - started > budget) return;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), SAMPLE_TIMEOUT_MS);
+      try {
+        const { b64, sha } = await pictureSample(url, ctrl.signal);
+        if (bySha.has(sha)) continue;
+        bySha.set(sha, url);
+        samples[url] = b64;
+      } catch { /* 单图失败不影响整批 */ } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(SAMPLE_CONCURRENCY, urls.length)) }, worker));
+  return samples;
 }
 
 async function sameCheck(data) {
@@ -134,19 +179,29 @@ async function sameCheck(data) {
     const compareImages = uniqueImages(data).filter(isMarketImage);
     const requested = compareImages.slice(0, 36);
     const samples = {};
-    const controller = new AbortController();
-    const views = requested.map(async url => {
-      try { samples[url] = await pictureSample(url, controller.signal); }
-      catch { /* 服务端记录未取到的图片 */ }
-    });
-    let deadline;
-    try {
-      await Promise.race([Promise.all(views), new Promise(resolve => {
-        deadline = setTimeout(() => { controller.abort(); resolve(); }, 4000);
-      })]);
-    } finally {
-      clearTimeout(deadline);
+    async function collect(urls, variant, timeout) {
+      const controller = new AbortController();
+      let deadline;
+      try {
+        await Promise.race([Promise.all(urls.map(async url => {
+          try {
+            const sample = await pictureSample(variant(url), controller.signal);
+            if (!controller.signal.aborted) samples[url] = sample;
+          } catch { /* 图片仍无法读取时，保留原检索结果 */ }
+        })), new Promise(resolve => {
+          deadline = setTimeout(() => { controller.abort(); resolve(); }, timeout);
+        })]);
+      } finally {
+        clearTimeout(deadline);
+      }
     }
+    await collect(requested, url => url, 4000);
+    const smallerImage = url => {
+      const image = new URL(url);
+      image.pathname = image.pathname.replace(/-[OFRV](?=\.[a-z]+$)/i, '-I');
+      return image.href;
+    };
+    await collect(requested.filter(url => !samples[url]), smallerImage, 2500);
     const batches = [];
     for (let offset = 0; offset < Math.max(1, requested.length); offset += 12) {
       const images = requested.slice(offset, offset + 12);
@@ -166,7 +221,7 @@ async function sameCheck(data) {
     const matches = [...new Map(pairs.reverse().map(pair => [pair.libraryId, pair])).values()]
       .sort((a, b) => a.distance - b.distance).slice(0, 5);
     const imageError = !checked ? comparisons[0].imageError :
-      checked < compareImages.length ? '已比对 ' + checked + '/' + compareImages.length + ' 张网页图' : '';
+      checked < compareImages.length ? '已比对 ' + checked + '/' + compareImages.length + ' 张网页图，本轮已结束' : '';
     return { available: true, checked, librarySize, stage2, matches, imageError };
   } catch (e) {
     return { available: false, error: String(e?.message || e), stage1: { duplicate: false }, stage2: { duplicate: false } };
@@ -254,7 +309,7 @@ async function notifyUser(productUrl, result, desktop = true) {
           matches: (result.matches || []).length > 0 ? result.matches : [],
           skuVerdict: result.skuVerdict || null,
           sameVerdict: result.sameVerdict || null,
-          state: result.state, error: result.error || ''
+          state: result.state, galleryStatus: result.galleryStatus, error: result.error || ''
         }).catch(() => {});
       }
     } catch { /* 页面已关闭则忽略 */ }
@@ -289,6 +344,7 @@ async function saveResult(productUrl, patch) {
   const all = await readCache();
   const prev = all[productUrl] || {};
   const next = { ...prev, ...patch, productUrl, updatedAt: now() };
+  next.setVerdict = buildSetVerdict(next);
   all[productUrl] = next;
   const keys = Object.keys(all);
   if (keys.length > MAX_CACHE) {
@@ -344,7 +400,7 @@ async function scanTab(tabId) {
 }
 
 const running = new Map();
-const RESULT_VERSION = 4;
+const RESULT_VERSION = 5;
 
 async function ensureResult(tabId, productUrl, force) {
   const config = await cfg();
@@ -418,9 +474,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { result: result || null };
       }
       case 'WB_REFRESH': {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const tab = sender.tab || (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
         if (!tab?.id) return { error: '没有可用标签页' };
-        return await ensureResult(tab.id, msg.productUrl || tab.url, true);
+        return await ensureResult(tab.id, tab.url, true);
       }
       case 'WB_SPA_PRODUCT_CHANGE': {
         // SPA 同标签切到新商品：强制重扫，不复用上一商品的缓存（另一窗口合并核对遗漏项）

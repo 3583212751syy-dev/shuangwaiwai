@@ -62,6 +62,7 @@ function runContent(context) {
   context.window.addEventListener = () => {};
   context.history = { pushState() {}, replaceState() {} };
   vm.runInNewContext(fs.readFileSync('content.js', 'utf8'), context);
+  return panel;
 }
 
 // content.js 在模拟 DOM 下的扫描
@@ -97,9 +98,15 @@ ok('content.js 提取商品页字段', () => {
     Date: globalThis.Date,
     chrome: { runtime: { onMessage: { addListener: fn => { listeners.scan = fn; } } } }
   };
-  runContent(context);
+  const panel = runContent(context);
   let out;
   listeners.scan({ type: 'WB_SCAN_PAGE_V2' }, {}, r => { out = r; });
+  assert.match(panel.innerHTML, /识别比对中/);
+  listeners.scan({ type: 'WB_SHOW_VERDICT', state: 'done', error: '已比对 16/18 张网页图，本轮已结束',
+    setVerdict: { level: 'warn', summary: '比对未完成' } }, {}, () => {});
+  assert.match(panel.innerHTML, /已结束/);
+  assert.match(panel.innerHTML, /16\/18/);
+  assert.doesNotMatch(panel.innerHTML, /识别比对中/);
   assert.equal(out.ok, true);
   assert.match(out.data.name, /Interruptor Inalámbrico/);
   assert.equal(Number(out.data.price), 179);

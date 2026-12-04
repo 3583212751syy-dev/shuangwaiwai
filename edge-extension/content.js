@@ -7,12 +7,12 @@
   const KEY = '__wbScanListener';
   // v2.2.0：重复注入时若监听器仍在，直接复用（codex P1-2）。
   // 注意顺序：绝不能先 removeListener 再 return——那会把唯一监听器删掉导致后台消息无响应。
-  if (window.__WB_CONTENT_READY__ === 3 && typeof window[KEY] === 'function') return;
+  if (window.__WB_CONTENT_READY__ === 4 && typeof window[KEY] === 'function') return;
   // 扩展更新后重复注入：移除旧版监听器，用当前版本重新注册。
   if (window[KEY]) {
     try { chrome.runtime.onMessage.removeListener(window[KEY]); } catch {}
   }
-  window.__WB_CONTENT_READY__ = 3;
+  window.__WB_CONTENT_READY__ = 4;
   document.getElementById('__wbGalleryFrame')?.remove?.();
 
   const PANEL_CSS = [
@@ -483,11 +483,10 @@
       : level === 'ok' ? 'badge green' : 'badge gray';
     const summary = v?.setVerdict?.summary || '识别比对中…';
 
-    // 处理进程：批次进度 + 本机服务状态
-    const total = v?.batchTotal || 0, done = v?.batchDone || 0;
-    const pct = total > 1 ? Math.round(done / total * 100) : (v?.setVerdict ? 100 : 30);
-    const progress = '<div class="prog"><span>处理进程</span><span class="bar"><i style="width:' + pct + '%"></i></span>' +
-      '<span>' + (total > 1 ? done + '/' + total : (v?.setVerdict ? '完成' : '扫描中')) + '</span></div>';
+    const finished = v?.state === 'done';
+    const progressLabel = finished ? (v.error ? '已结束' : '完成') : '识别中';
+    const progress = '<div class="prog"><span>处理进程</span><span class="bar"><i style="width:' +
+      (finished ? '100' : '30') + '%"></i></span><span>' + progressLabel + '</span></div>';
 
     // 详情（图片/配对/字段）默认折叠，需要时展开，不跟网页一样堆满
     const gridImgs = [...(s?.images || []), ...(s?.descImages || [])].slice(0, 9).map((u, i) =>
@@ -595,9 +594,17 @@
   async function recheck() {
     const s = state.scan;
     if (!s?.url) return;
-    state.msg = '重新识别比对中…'; renderPanel();
-    try { await chrome.runtime.sendMessage({ type: 'WB_REFRESH', productUrl: s.url }); }
-    catch (e) { state.msg = '重判失败：' + (e?.message || e); renderPanel(); }
+    state.verdict = null;
+    state.msg = '重新识别比对中…';
+    renderPanel();
+    try {
+      const response = await chrome.runtime.sendMessage({ type: 'WB_REFRESH', productUrl: s.url });
+      if (!response?.result) throw new Error(response?.error || '没有返回本页的比对结果');
+      applyVerdict(response.result);
+    } catch (e) {
+      const error = '重判失败：' + (e?.message || e);
+      applyVerdict({ state: 'done', error, setVerdict: { level: 'warn', summary: error } });
+    }
   }
 
   function onPanelClick(ev) {
@@ -627,6 +634,7 @@
   function applyVerdict(msg) {
     if (state.closed) return;
     state.verdict = msg;
+    if (msg?.state === 'done') state.msg = msg.error || msg.galleryStatus || '';
     state.folded = false;
     if (msg?.scan) state.scan = msg.scan;
     renderPanel();
@@ -638,6 +646,7 @@
       try {
         const data = scan();
         state.scan = data;
+        state.verdict = null;
         state.rep = data.rep;
         state.msg = '识别比对中…（内置 SKU 库 + 本机底图库）';
         renderPanel();
@@ -660,6 +669,8 @@
             skuVerdict: msg.result.skuVerdict || null,
             sameVerdict: msg.result.sameVerdict || null,
             matches: msg.result.matches || [],
+            state: msg.result.state,
+            galleryStatus: msg.result.galleryStatus,
             error: msg.result.error || ''
           });
         }
