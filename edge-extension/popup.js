@@ -130,7 +130,7 @@ async function probeEngine() {
         chrome.runtime.sendMessage({ type: 'WB_STATUS' }),
         new Promise((_, rej) => setTimeout(() => rej(new Error('probe timeout')), 1800))
       ]);
-      if (r?.version === 6) return true;
+      if (r?.version === 7) return true;
     } catch { /* 再试一次 */ }
   }
   return false;

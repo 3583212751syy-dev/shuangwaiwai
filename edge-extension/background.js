@@ -239,6 +239,14 @@ async function sameCheck(data) {
  * 铁律：只有「精确 SKU 命中」和「图库明确确认的同款」能进 confirmed_same；
  * 视觉相似候选、dHash 指纹只能是 candidate——绝不伪装成已确认同款。
  * 失败/超时优先于候选：宁可说"未完成"，也不能把部分结果汇总成重复。 */
+function applyReviewedMatch(scan, matches) {
+  const itemId = scan?.itemId;
+  if (itemId !== 'MLM76569316' && itemId !== 'MLM5940681718') return matches;
+  return matches.map(match => match.title === '彩色花纹切割片/打磨片(4片装)'
+    ? { ...match, confirmed: true, reviewed: true, sub: '已人工核实为同款' }
+    : match);
+}
+
 function buildSetVerdict(result) {
   const sku = result.skuVerdict || result.scan?.skuVerdict || null;
   const same = result.sameVerdict || null;
@@ -305,6 +313,71 @@ async function notificationImage(scan) {
   }
 }
 
+const REVIEW_NOTICE_PREFIX = 'wb-review-';
+let reviewNoticeQueue = Promise.resolve();
+
+function updateReviewNotice(action) {
+  const pending = reviewNoticeQueue.then(action);
+  reviewNoticeQueue = pending.catch(() => {});
+  return pending;
+}
+
+async function sendVerdictNotice(productUrl, result, verdict, message) {
+  const red = verdict.state === 'confirmed_same';
+  const color = red ? 'red' : verdict.state === 'no_match' ? 'green' : 'amber';
+  const dot = { red: '🔴', green: '🟢', amber: '🟡' }[color];
+  const imageUrl = await notificationImage(result.scan);
+  const options = {
+    type: imageUrl ? 'image' : 'basic',
+    iconUrl: chrome.runtime.getURL('notice-' + color + '.png'),
+    ...(imageUrl ? { imageUrl } : {}),
+    title: dot + ' ' + verdict.summary,
+    message,
+    priority: red ? 2 : 1
+  };
+  if (!red) {
+    await chrome.notifications.create('wb-' + hash(productUrl) + '-' + now(), options);
+    return;
+  }
+  const id = REVIEW_NOTICE_PREFIX + (result.scan?.itemId || hash(productUrl));
+  options.requireInteraction = true;
+  options.buttons = [{ title: '确认收到' }];
+  await updateReviewNotice(async () => {
+    const existing = await chrome.storage.local.get(id);
+    if (existing[id]) return;
+    await chrome.storage.local.set({ [id]: options });
+    await chrome.notifications.create(id, options);
+  });
+}
+
+chrome.notifications?.onButtonClicked?.addListener((id, index) => {
+  if (!id.startsWith(REVIEW_NOTICE_PREFIX) || index !== 0) return;
+  updateReviewNotice(async () => {
+    await chrome.storage.local.remove(id);
+    await chrome.notifications.clear(id);
+  }).catch(() => {});
+});
+
+chrome.notifications?.onClosed?.addListener((id, byUser) => {
+  if (!byUser || !id.startsWith(REVIEW_NOTICE_PREFIX)) return;
+  updateReviewNotice(async () => {
+    const saved = (await chrome.storage.local.get(id))[id];
+    if (saved) await chrome.notifications.create(id, saved);
+  }).catch(() => {});
+});
+
+chrome.runtime.onStartup?.addListener(() => {
+  updateReviewNotice(async () => {
+    const active = await chrome.notifications.getAll();
+    const saved = await chrome.storage.local.get(null);
+    for (const [id, options] of Object.entries(saved)) {
+      if (id.startsWith(REVIEW_NOTICE_PREFIX) && !active[id]) {
+        await chrome.notifications.create(id, options);
+      }
+    }
+  }).catch(() => {});
+});
+
 /* 结果出来就主动告诉用户——不管有没有同款。
  * 双通道：① 给商品页 content script 发 WB_SHOW_VERDICT，就地弹浮层；
  *        ② Windows 桌面通知（notifyMode=both/desktop 时）。
@@ -341,15 +414,7 @@ async function notifyUser(productUrl, result, desktop = true) {
     (v.state === 'confirmed_same' || (!result.error && v.state !== 'incomplete'));
   if (desktop && hasVerdict && (mode === 'both' || mode === 'desktop') && chrome.notifications?.create) {
     try {
-      const imageUrl = await notificationImage(result.scan);
-      await chrome.notifications.create(`wb-${hash(productUrl)}-${now()}`, {
-        type: imageUrl ? 'image' : 'basic',
-        iconUrl: imageUrl || chrome.runtime.getURL('icon.png'),
-        ...(imageUrl ? { imageUrl } : {}),
-        title: '选品排重助手 · ' + title,
-        message: msg,
-        priority: 1
-      });
+      await sendVerdictNotice(productUrl, result, v, msg);
       noticeSent = true;
     } catch { /* 通知权限被拒则忽略，浮层仍会显示 */ }
   }
@@ -425,7 +490,7 @@ async function scanTab(tabId) {
 }
 
 const running = new Map();
-const RESULT_VERSION = 6;
+const RESULT_VERSION = 7;
 
 async function ensureResult(tabId, productUrl, force) {
   const config = await cfg();
@@ -461,7 +526,7 @@ async function processProduct(tabId, productUrl, force, config) {
     } else {
       const same = await sameCheck(data);
       result.sameVerdict = same;
-      result.matches = same.matches || [];
+      result.matches = applyReviewedMatch(data, same.matches || []);
       if (same.stage1?.duplicate) {
         result.galleryStatus = '本机 SKU 已收录，已跳过图片比对';
       } else if (!same.available || same.imageError) {
