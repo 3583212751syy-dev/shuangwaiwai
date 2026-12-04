@@ -284,10 +284,9 @@ function buildSetVerdict(result) {
   };
 }
 
-async function notificationIcon(scan) {
-  const fallback = chrome.runtime.getURL('icon.png');
+async function notificationImage(scan) {
   const mainImage = scan?.rep || scan?.images?.[0];
-  if (!isMarketImage(mainImage)) return fallback;
+  if (!isMarketImage(mainImage)) return null;
   const controller = new AbortController();
   let timer;
   try {
@@ -298,9 +297,9 @@ async function notificationIcon(scan) {
       })
     ]);
     const bytes = typeof picture === 'string' ? picture : picture?.b64;
-    return bytes ? 'data:image/jpeg;base64,' + bytes : fallback;
+    return bytes ? 'data:image/jpeg;base64,' + bytes : null;
   } catch {
-    return fallback;
+    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -342,10 +341,11 @@ async function notifyUser(productUrl, result, desktop = true) {
     (v.state === 'confirmed_same' || (!result.error && v.state !== 'incomplete'));
   if (desktop && hasVerdict && (mode === 'both' || mode === 'desktop') && chrome.notifications?.create) {
     try {
-      const iconUrl = await notificationIcon(result.scan);
+      const imageUrl = await notificationImage(result.scan);
       await chrome.notifications.create(`wb-${hash(productUrl)}-${now()}`, {
-        type: 'basic',
-        iconUrl,
+        type: imageUrl ? 'image' : 'basic',
+        iconUrl: imageUrl || chrome.runtime.getURL('icon.png'),
+        ...(imageUrl ? { imageUrl } : {}),
         title: '选品排重助手 · ' + title,
         message: msg,
         priority: 1

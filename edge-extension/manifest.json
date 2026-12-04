@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "选品排重助手 · ML同款识别",
-  "version": "2.3.3",
+  "version": "2.3.5",
   "description": "总版本（合并 ML 同款识别浮窗）：打开商品链接自动识别名称/价格/SKU/卖家/FULL/整组图片；本机服务两级去重（SKU+主图dHash）+ 内置SKU库 + 本机底图库图片比对，一条集合级结论自动浮现浮窗并通知；可确认收录/人工否决，结果固定不重跑。",
   "permissions": ["activeTab", "scripting", "storage", "tabs", "notifications"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1:8799/*"],
