@@ -7,7 +7,6 @@ let current = null;
 let index = new Map();
 let setInfo = null;
 let currentUrl = '';
-let queryImages = [];   // 保留纯函数供人工复核与回归探针使用
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,14 +46,14 @@ function renderMatches(items) {
 
 async function loadSet() {
   const built = await fetch(chrome.runtime.getURL('sku-set.json')).then(r => r.json()).catch(() => null);
-  const cfg = await chrome.storage.local.get({ customSKUs: [], siteUrl: '' });
+  const cfg = await chrome.storage.local.get({ customSKUs: [] });
   // 表格「主管审核备注」页的表头字段（COUNT/ITEMS/NOTE/SOURCE/VERSION）曾被当成 SKU，
   // 加载时按真实编号格式过滤；原始表格真值文件保持不动可追溯。
   const valid = s => /^MLM\d{7,14}$/i.test(s) || /^[A-Z]{2,5}-[A-Z0-9-]{2,}$/i.test(s) || /^[A-Z0-9]{8,20}$/i.test(s);
   const builtItems = (built?.items || []).filter(x => valid(x.sku));
   const skipped = (built?.items || []).length - builtItems.length;
   const combined = { items: [...builtItems, ...(cfg.customSKUs || []).filter(valid).map(s => ({ sku: s, type: 'custom', sources: [{ sheet: '手动添加' }] }))] };
-  setInfo = { built, custom: cfg.customSKUs || [], siteUrl: cfg.siteUrl };
+  setInfo = { built, custom: cfg.customSKUs || [] };
   index = SKUMatch.buildIndex(combined);
   $('footer').textContent = `自有 SKU 集合：${setInfo.built?.count || 0} 条内置（${skipped} 条表头元数据已忽略）+ ${setInfo.custom.length} 条手动 · 数据来自 ${setInfo.built?.source || '—'}`;
 }
@@ -100,7 +99,7 @@ function statusOf(result) {
   const t = result.updatedAt ? new Date(result.updatedAt).toLocaleString('zh-CN') : '';
   if (result.state === 'matching') return '后台正在比对底图库…（完成后自动固定，无需点击）';
   const n = result.runCount ? '第 ' + result.runCount + ' 次处理 · ' : '';
-  return '结果已固定 · ' + n + t + ' · 关闭重开不会重做' + (result.error ? ' · ' + esc(result.error) : '');
+  return '结果已固定 · ' + n + t + ' · 关闭重开不会重做' + (result.error ? ' · ' + result.error : '');
 }
 
 function showResult(result) {
@@ -108,8 +107,11 @@ function showResult(result) {
   $('status').textContent = statusOf(result);
   if (result.scan) render(result.scan);
   if (result.state === 'done') {
-    if (result.matches?.length) renderMatches(result.matches);
-    else resetMatches(result.error || '图库对比完成，未找到匹配图');
+    if (result.matches?.length) {
+      renderMatches(result.matches);
+      $('match-status').textContent += ' · ' + (result.error || result.galleryStatus || '待人工核对');
+    }
+    else resetMatches(result.error || result.galleryStatus || '请重新扫描本页');
   } else {
     resetMatches('后台处理中，结果会自动出现…');
   }
@@ -128,7 +130,7 @@ async function probeEngine() {
         chrome.runtime.sendMessage({ type: 'WB_STATUS' }),
         new Promise((_, rej) => setTimeout(() => rej(new Error('probe timeout')), 1800))
       ]);
-      if (r && r.config) return true;
+      if (r?.version === 3) return true;
     } catch { /* 再试一次 */ }
   }
   return false;
@@ -172,7 +174,11 @@ async function refresh() {
       }
     }
     if (r?.error) throw new Error(r.error);
-    $('status').textContent = '后台处理中，完成后自动固定…';
+    if (r?.skipped) {
+      $('status').textContent = '仅在美客多商品详情页执行比对';
+      return;
+    }
+    showResult(r?.result || null);
   } catch (e) {
     $('status').textContent = '处理失败：' + (e?.message || e);
   } finally {
@@ -180,32 +186,7 @@ async function refresh() {
   }
 }
 
-/* 人工复核：打开线上工具看完整结果（用户主动点击，才切到前台），不参与后台固定流程。 */
-function queryImageList() {
-  const all = [], seen = new Set();
-  for (const u of [...(current?.images || []), ...(current?.reviewImages || [])]) {
-    if (!u || seen.has(u)) continue;
-    seen.add(u); all.push(u);
-    if (all.length >= 12) break;
-  }
-  return all;
-}
-function galleryUrl() {
-  queryImages = queryImageList();
-  const base = setInfo?.siteUrl || 'https://product-image-match.app.workbuddy.host/?sharecode=MTCP4KDYCY';
-  const u = new URL(base);
-  for (const img of queryImages) u.searchParams.append('img', img);
-  if (queryImages.length) u.searchParams.set('autorun', '1');
-  return u.toString();
-}
-async function openOnlineTool() {
-  const url = galleryUrl();
-  await chrome.tabs.create({ url, active: true });
-  $('status').textContent = '已打开线上工具供人工复核（后台固定结果不变）';
-}
-
 $('scan').onclick = refresh;
-$('compare').onclick = () => openOnlineTool().catch(e => $('status').textContent = '打开失败：' + e.message);
 $('copy').onclick = async () => {
   if (!current) return;
   const text = [

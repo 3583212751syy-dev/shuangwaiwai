@@ -1,11 +1,14 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """本机服务去重逻辑测试（不起端口，直接调函数）"""
+import base64
 import io
+import json
 import os
 import shutil
 import sys
 import tempfile
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -104,13 +107,38 @@ srv.do_item({"itemId": "MLM100000005", "title": "Faro", "repImage": "img://b"})
 h = srv.do_check({"itemId": "MLM100000006", "title": "Faro", "repImage": "img://b"})["stage2"]
 check(h["duplicate"] is True, "否定前应命中")
 os.makedirs(os.path.dirname(srv.NEG), exist_ok=True)
-import json
 with open(srv.NEG, "w", encoding="utf-8") as f:
     json.dump([{"a": "MLM100000006", "b": "MLM100000005", "hash": h["hash"]}], f)
 h2 = srv.do_check({"itemId": "MLM100000006", "title": "Faro", "repImage": "img://b"})["stage2"]
 check(h2["duplicate"] is False, "人工否决后不应再判同款")
 
 check(len(srv._items) == 2, "收录条数应为 2，实际 %d" % len(srv._items))
+
+root = Path(tmp) / "archive"
+(root / "images").mkdir(parents=True)
+(root / "images" / "fixture.png").write_bytes(IMG_A)
+(root / "metadata.json").write_text(
+    json.dumps([{"filename": "fixture.png", "name": "Fixture"}]), encoding="utf-8")
+srv.build_gallery_index(root)
+srv.load_gallery()
+url = "https://http2.mlstatic.com/fixture.png"
+srv.market_fingerprint = lambda _url: int(srv.dhash_hex(IMG_A), 16)
+encoded = io.BytesIO()
+with Image.open(io.BytesIO(IMG_A)) as sample:
+    sample.thumbnail((256, 256))
+    sample.save(encoded, format="JPEG", quality=85)
+gallery = srv.compare_gallery({"itemId": "MLM100000007", "compareImages": [url, url],
+                               "samples": {url: base64.b64encode(encoded.getvalue()).decode("ascii")}})
+check(gallery["checked"] == 1 and gallery["librarySize"] >= 1, "唯一图片比对次数")
+check(len(gallery["matches"]) == 1 and gallery["matches"][0]["title"] == "Fixture",
+      "本机图库命中相同图片")
+check(gallery["matches"][0]["src"].startswith("data:image/jpeg;base64,"),
+      "候选缩略图在本机生成")
+check(not gallery["matches"][0].get("confirmed"), "图片指纹只能给出候选")
+exact = srv.compare_gallery({"itemId": "MLM100000001", "compareImages": [url]})
+check(exact["stage1"]["duplicate"] and not exact["checked"], "精确 SKU 不读取图片")
+missing = srv.compare_gallery({"itemId": "MLM100000007", "compareImages": ["https://example.com/a"]})
+check(bool(missing.get("imageError")), "无法使用的图片必须报告未完成")
 
 shutil.rmtree(tmp, ignore_errors=True)
 print("去重服务测试：%d 通过 / %d 失败" % (ok, bad))

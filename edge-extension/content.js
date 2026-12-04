@@ -1,18 +1,19 @@
 /* 选品排重助手 v2.2.0 总版本 · content 脚本
  * ① 自动识别：名称/价格(跳过划线价)/卖家/FULL本土/SKU/多角度图/买家评论图
  * ② 统一浮窗面板（Shadow DOM，可拖动/折叠，不污染页面样式）
- * ③ iframe 内嵌线上底图库比对（不开新标签），结果渲染进同一面板
+ * ③ 后台使用本机底图库比对，结果渲染进同一面板
  * v2.2.0：PANEL_CSS 移入 IIFE（codex P1-2 重复注入幂等）；简易三色面板 + SPA 切换监听。 */
 (function () {
   const KEY = '__wbScanListener';
   // v2.2.0：重复注入时若监听器仍在，直接复用（codex P1-2）。
   // 注意顺序：绝不能先 removeListener 再 return——那会把唯一监听器删掉导致后台消息无响应。
-  if (window.__WB_CONTENT_READY__ && typeof window[KEY] === 'function') return;
+  if (window.__WB_CONTENT_READY__ === 3 && typeof window[KEY] === 'function') return;
   // 扩展更新后重复注入：移除旧版监听器，用当前版本重新注册。
   if (window[KEY]) {
     try { chrome.runtime.onMessage.removeListener(window[KEY]); } catch {}
   }
-  window.__WB_CONTENT_READY__ = true;
+  window.__WB_CONTENT_READY__ = 3;
+  document.getElementById('__wbGalleryFrame')?.remove?.();
 
   const PANEL_CSS = [
   ':host{all:initial}',
@@ -631,22 +632,6 @@
     renderPanel();
   }
 
-  /* iframe 比对承载：把线上底图库嵌进商品页，就地送检，不新开标签页 */
-  const IFRAME_ID = '__wbGalleryFrame';
-  function embedGallery(url) {
-    let f = document.getElementById(IFRAME_ID);
-    if (!f) {
-      f = document.createElement('iframe');
-      f.id = IFRAME_ID;
-      f.setAttribute('title', '底图库比对');
-      f.setAttribute('referrerpolicy', 'no-referrer');
-      f.style.cssText = 'position:fixed;right:18px;top:18px;width:min(520px,94vw);height:min(680px,86vh);' +
-        'border:1px solid #d1d5db;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.3);z-index:2147483599;background:#fff';
-      document.body.appendChild(f);
-    }
-    f.src = url;
-  }
-
   window[KEY] = (msg, sender, reply) => {
     if (msg?.type === 'WB_SCAN_PAGE_V2') {
       if (!PAGE_ITEM) return reply({ ok: false, error: 'not-product-page' });   // 列表页门卫
@@ -654,18 +639,13 @@
         const data = scan();
         state.scan = data;
         state.rep = data.rep;
-        state.msg = '识别比对中…（内置SKU库 + 本机库 + 线上底图库）';
+        state.msg = '识别比对中…（内置 SKU 库 + 本机底图库）';
         renderPanel();
         reply({ ok: true, data });
       } catch (e) { reply({ ok: false, error: String(e?.message || e) }); }
       return true;
     }
     if (!PAGE_ITEM) return reply({ ok: false, error: 'not-product-page' });     // 其余消息同理
-    if (msg?.type === 'WB_EMBED_GALLERY') {
-      try { embedGallery(msg.url); reply({ ok: true }); }
-      catch (e) { reply({ ok: false, error: String(e?.message || e) }); }
-      return true;
-    }
     if (msg?.type === 'WB_SHOW_VERDICT') {
       try { applyVerdict(msg); reply({ ok: true }); }
       catch (e) { reply({ ok: false, error: String(e?.message || e) }); }

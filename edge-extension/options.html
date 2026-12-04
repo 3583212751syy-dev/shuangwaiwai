@@ -25,25 +25,17 @@ button{cursor:pointer;border:0;border-radius:6px;background:#2563eb;color:#fff;f
   <h3>后台自动处理</h3>
   <label><input type="checkbox" id="autoProcess"> 商品页加载后自动在后台扫描 + 比对（关闭后仅手动点击才处理）</label>
   <label>结果固定有效期（小时）：<input type="number" id="ttlHours" min="1" max="720" value="24"></label>
-  <label><input type="checkbox" id="keepGalleryTab"> 比对完成后保留图库标签（默认自动关闭，不打扰）</label>
   <div class="meta" style="margin-top:6px">同一商品、同一批图片在有效期内不重跑；图片变了或过期才重新处理。</div>
-  <h3>图库比对在哪里跑（默认在当前页，不开新标签）</h3>
-  <label><input type="radio" name="galleryMode" value="iframe" checked> 当前商品页内嵌（默认：标签栏不多开，识别与对比都在当前界面；识图模型会在本页加载，可能略卡）</label>
-  <label><input type="radio" name="galleryMode" value="background"> 后台静默标签（标签栏会多一个，但不弹前台、不拖慢商品页）</label>
   <h3>结果怎么告诉你</h3>
   <label><input type="radio" name="notifyMode" value="both" checked> 页面对比浮层 + Windows 桌面通知（有同款直接弹对比图，没有也明确告知）</label>
   <label><input type="radio" name="notifyMode" value="page"> 仅页面对比浮层</label>
   <label><input type="radio" name="notifyMode" value="desktop"> 仅桌面通知</label>
   <label><input type="radio" name="notifyMode" value="off"> 不主动通知（只在面板里看）</label>
-  <h3>模型卡住时自动重试次数</h3>
-  <label><input type="number" id="autoRetry" min="0" max="5" value="2"> 次（如实告知卡住，不假报有结果）</label>
   <h3>自动处理的站点域名（逗号分隔）</h3>
   <input type="text" id="autoSites" placeholder="mercadolibre.com,mercadolivre.com.br">
 </div>
 
 <div class="card">
-  <h3>图片对比工具地址</h3>
-  <input type="text" id="site">
   <h3>手动追加 SKU（每行一个）</h3>
   <textarea id="skus" placeholder="ZLP-A1836A&#10;MLM2850659521"></textarea>
   <div class="meta">内置集合来自金山文档「选品定价表.xlsx」（产品排重 A 列 + 通用品 G 列 + 主管审核备注里的 MLM 平台 ID）。</div>
@@ -51,42 +43,6 @@ button{cursor:pointer;border:0;border-radius:6px;background:#2563eb;color:#fff;f
 
 <button id="save">保存</button>
 <div id="status"></div>
-<script>
-const $=id=>document.getElementById(id);
-const DEFAULTS={
-  autoProcess:true,ttlHours:24,keepGalleryTab:false,
-  galleryMode:'iframe',notifyMode:'both',autoRetry:2,
-  siteUrl:'https://product-image-match.app.workbuddy.host/?sharecode=MTCP4KDYCY',
-  autoSites:'mercadolibre.com,mercadolibre.com.mx,mercadolibre.com.ar,mercadolibre.com.co,mercadolivre.com.br'
-};
-chrome.storage.local.get({...DEFAULTS,customSKUs:[]},cfg=>{
-  $('autoProcess').checked=cfg.autoProcess!==false;
-  $('keepGalleryTab').checked=!!cfg.keepGalleryTab;
-  $('ttlHours').value=cfg.ttlHours??24;
-  $('autoRetry').value=cfg.autoRetry??2;
-  const mode=cfg.galleryMode||'iframe';
-  const r1=document.querySelector(`input[name=galleryMode][value=${mode}]`); (r1||document.querySelector('input[name=galleryMode][value=iframe]')).checked=true;
-  const nMode=cfg.notifyMode||'both';
-  const r2=document.querySelector(`input[name=notifyMode][value=${nMode}]`); (r2||document.querySelector('input[name=notifyMode][value=both]')).checked=true;
-  $('autoSites').value=cfg.autoSites||'';
-  $('site').value=cfg.siteUrl||'';
-  $('skus').value=(cfg.customSKUs||[]).join('\n');
-});
-$('save').onclick=()=>{
-  const list=$('skus').value.split(/[\r\n,;]+/).map(s=>s.trim()).filter(Boolean);
-  const patch={
-    customSKUs:list,
-    siteUrl:$('site').value.trim(),
-    autoProcess:$('autoProcess').checked,
-    keepGalleryTab:$('keepGalleryTab').checked,
-    galleryMode:document.querySelector('input[name=galleryMode]:checked')?.value||'iframe',
-    notifyMode:document.querySelector('input[name=notifyMode]:checked')?.value||'both',
-    autoRetry:Math.max(0,Number($('autoRetry').value)||0),
-    ttlHours:Math.max(1,Number($('ttlHours').value)||24),
-    autoSites:$('autoSites').value.trim()
-  };
-  chrome.storage.local.set(patch,()=>{$('status').textContent='已保存（'+list.length+' 条手动 SKU，配置即时生效）';});
-};
-</script>
+<script src="options.js"></script>
 </body>
 </html>

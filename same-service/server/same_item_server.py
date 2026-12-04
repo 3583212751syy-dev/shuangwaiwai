@@ -14,6 +14,7 @@ ML 同款识别 - 本机服务
 启动：python same_item_server.py
 """
 import argparse
+import base64
 import csv
 import io
 import json
@@ -23,8 +24,10 @@ import sys
 import threading
 import time
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 import numpy as np
@@ -316,6 +319,169 @@ def do_export(fmt):
     return body, "application/json; charset=utf-8", "items.json"
 
 
+# The archive is read-only. Its derived index stays with the local service data.
+INDEX_NAME = "gallery-index.json"
+MAX_QUERY_IMAGES = 12
+_gallery = {}
+_gallery_folder = None
+_gallery_workers = ThreadPoolExecutor(max_workers=12)
+
+
+def build_gallery_index(archive):
+    archive = Path(archive).resolve()
+    folder = archive / "images"
+    metadata = json.loads((archive / "metadata.json").read_text(encoding="utf-8-sig"))
+    indexed = []
+    skipped = 0
+    for item in metadata:
+        name = item["filename"]
+        if Path(name).name != name:
+            skipped += 1
+            continue
+        try:
+            fingerprint = int(dhash_hex((folder / name).read_bytes()), 16)
+        except (OSError, ValueError):
+            skipped += 1
+            continue
+        indexed.append({"file": name, "title": item.get("name") or name,
+                        "hash": fingerprint})
+    if not indexed:
+        raise ValueError("No readable images in the gallery archive")
+    output = Path(DATA) / INDEX_NAME
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_suffix(".tmp")
+    temporary.write_text(json.dumps({"folder": str(folder), "items": indexed},
+                                    ensure_ascii=False), encoding="utf-8")
+    os.replace(temporary, output)
+    print("Gallery indexed: %d, unreadable: %d" % (len(indexed), skipped))
+
+
+def load_gallery():
+    global _gallery, _gallery_folder
+    index = Path(DATA) / INDEX_NAME
+    if not index.is_file():
+        return
+    document = json.loads(index.read_text(encoding="utf-8"))
+    _gallery_folder = Path(document["folder"])
+    if not _gallery_folder.is_dir():
+        return
+    _gallery = {str(i): item for i, item in enumerate(document["items"])}
+
+
+def is_market_image(url):
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    return (parsed.scheme == "https" and (host == "mlstatic.com" or host.endswith(".mlstatic.com"))
+            and parsed.username is None and parsed.port in (None, 443))
+
+
+class MarketImageRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not is_market_image(newurl):
+            raise ValueError("Unexpected image redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+@lru_cache(maxsize=512)
+def market_fingerprint(url):
+    request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "image/*"})
+    with urllib.request.build_opener(MarketImageRedirect()).open(request, timeout=3) as response:
+        return int(dhash_hex(response.read(8 * 1024 * 1024)), 16)
+
+
+def compare_gallery(payload):
+    item_id = (payload.get("itemId") or "").strip()
+    result = do_check({"itemId": item_id})
+    result.update({"matches": [], "checked": 0, "librarySize": len(_gallery)})
+    if result["stage1"]["duplicate"]:
+        return result
+    if not _gallery and not _hashes:
+        result["imageError"] = "本机底图库不可用"
+        return result
+
+    supplied = payload.get("compareImages")
+    if not isinstance(supplied, list):
+        supplied = []
+    urls = []
+    for url in dict.fromkeys(u for u in supplied if isinstance(u, str)):
+        try:
+            if is_market_image(url):
+                urls.append(url)
+        except ValueError:
+            continue
+    if not urls:
+        result["imageError"] = "页面没有可比对的美客多商品图片"
+        return result
+
+    samples = payload.get("samples")
+    if isinstance(samples, dict):
+        fingerprints = {}
+        for url in urls[:MAX_QUERY_IMAGES]:
+            sample = samples.get(url)
+            if not isinstance(sample, str) or len(sample) > 128 * 1024:
+                continue
+            try:
+                fingerprints[url] = int(dhash_hex(base64.b64decode(sample, validate=True)), 16)
+            except (OSError, ValueError):
+                continue
+    else:
+        futures = {_gallery_workers.submit(market_fingerprint, url): url
+                   for url in urls[:MAX_QUERY_IMAGES]}
+        completed, pending = wait(futures, timeout=5)
+        for future in pending:
+            future.cancel()
+        fingerprints = {}
+        for future in completed:
+            try:
+                fingerprints[futures[future]] = future.result()
+            except Exception:
+                continue
+
+    negatives = {(p.get("b"), p.get("hash")) for p in neg_pairs() if p.get("a") == item_id}
+    recorded = [(iid, raw_hash, int(raw_hash, 16)) for iid, raw_hash in _hashes
+                if iid != item_id and (iid, raw_hash) not in negatives]
+    candidates = []
+    result["checked"] = len(fingerprints)
+    for query, fingerprint in fingerprints.items():
+        for key, entry in _gallery.items():
+            distance = (fingerprint ^ entry["hash"]).bit_count()
+            if distance <= DUP_THRESHOLD:
+                candidates.append((distance, key, {"query": query, "title": entry["title"], "sub": "图片指纹距离 %d/64" % distance}))
+        for iid, raw_hash, known_hash in recorded:
+            distance = (fingerprint ^ known_hash).bit_count()
+            if distance <= DUP_THRESHOLD:
+                incumbent = result["stage2"].get("distance")
+                if incumbent is None or distance < incumbent:
+                    record = find_by_id(iid) or {}
+                    result["stage2"].update({"duplicate": True, "hash": format(fingerprint, "016x"),
+                                             "distance": distance, "matchedImageHash": raw_hash,
+                                             "matched": {"itemId": iid, "title": record.get("title"),
+                                                         "url": record.get("url")}})
+    seen = set()
+    for _, key, match in sorted(candidates, key=lambda hit: (hit[0], hit[1], hit[2]["query"])):
+        if key not in seen:
+            seen.add(key)
+            try:
+                with Image.open(_gallery_folder / _gallery[key]["file"]) as picture:
+                    picture.thumbnail((144, 144))
+                    thumbnail = io.BytesIO()
+                    picture.convert("RGB").save(thumbnail, format="JPEG", quality=70)
+                match["src"] = "data:image/jpeg;base64," + base64.b64encode(thumbnail.getvalue()).decode("ascii")
+            except OSError:
+                pass
+            result["matches"].append(match)
+        if len(seen) == 5:
+            break
+    result["librarySize"] += len(recorded)
+    if not result["checked"]:
+        result["imageError"] = "商品图片读取失败，图片比对未完成"
+    elif result["checked"] < min(len(urls), MAX_QUERY_IMAGES):
+        result["imageError"] = "仅完成 %d/%d 张网页图，部分图片读取失败" % (result["checked"], len(urls))
+    elif len(urls) > MAX_QUERY_IMAGES:
+        result["imageError"] = "已比对前 %d/%d 张网页图" % (MAX_QUERY_IMAGES, len(urls))
+    return result
+
+
 # ---------------- HTTP ----------------
 class H(BaseHTTPRequestHandler):
     server_version = "MLSameItem/1.0"
@@ -354,7 +520,7 @@ class H(BaseHTTPRequestHandler):
         try:
             if u.path == "/api/health":
                 return self._json({"ok": True, "items": len(_items), "hashes": len(_hashes),
-                                   "port": PORT, "threshold": DUP_THRESHOLD})
+                                   "port": PORT, "threshold": DUP_THRESHOLD, "gallery": len(_gallery)})
             if u.path == "/api/list":
                 return self._json({"items": _items[-200:]})
             if u.path == "/api/export":
@@ -373,6 +539,13 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         try:
+            if u.path == "/api/compare":
+                origin = self.headers.get("Origin")
+                if origin and not re.fullmatch(r"chrome-extension://[a-p]{32}", origin):
+                    return self._json({"error": "extension origin required"}, 403)
+                if int(self.headers.get("Content-Length") or 0) > 2 * 1024 * 1024:
+                    return self._json({"error": "image payload too large"}, 413)
+                return self._json(compare_gallery(self._body()))
             p = self._body()
             if u.path == "/api/check":
                 return self._json(do_check(p))
@@ -406,12 +579,17 @@ def main():
     global DATA, IMGDIR, ITEMS, NEG
     parser = argparse.ArgumentParser(description="Run the local ML same-item service.")
     parser.add_argument("--data-dir", default=DATA, help="Existing or new data directory")
+    parser.add_argument("--index-library", help="Build the local index from a retained gallery archive and exit")
     args = parser.parse_args()
     DATA = os.path.abspath(args.data_dir)
     IMGDIR = os.path.join(DATA, "images")
     ITEMS = os.path.join(DATA, "items.jsonl")
     NEG = os.path.join(DATA, "negative.json")
+    if args.index_library:
+        build_gallery_index(args.index_library)
+        return
     load()
+    load_gallery()
     print("ML 同款识别服务  http://127.0.0.1:%d  items=%d hashes=%d" % (PORT, len(_items), len(_hashes)))
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
 

@@ -1,31 +1,14 @@
-/* 后台处理引擎（MV3 service worker）
- * 目标：商品页打开后「后台自动扫描 + 后台比对底图库 + 结果固定落盘」，
- *       popup 只读缓存，不再每点一下就从头做一遍。
- *
- * 设计要点：
- *  - 全程 active:false，不抢前台焦点（用户硬规则）。
- *  - SW 30 秒空闲会被回收，所以观察器放在图库标签页内常驻；配对所需的
- *    productUrl / 查询图顺序全部编码在图库 URL 上，SW 不依赖内存态。
- *  - 幂等键 = 商品 URL + 送检图 URL 顺序；同页同图、已出结果、未过期 → 直接返回缓存，不重跑。
- *  - 结果按 productUrl 存 chrome.storage.local，popup 打开即渲染，关闭再打开不重算。
- */
-
 importScripts('lib/sku.js');   // SKU 判重库（UMD，self.SKUMatch）——总版本里 SKU 对比并入后台自动流程
 
 const DEFAULTS = {
   autoProcess: true,
   ttlHours: 24,
-  keepGalleryTab: false,
-  galleryMode: 'iframe',      // iframe=当前商品页内嵌（默认，不开新标签）；background=后台静默标签
   notifyMode: 'both',         // both=页面浮层+桌面通知；page=仅浮层；desktop=仅桌面；off=不通知
-  autoRetry: 2,               // 模型卡住/失败时自动重试次数（如实告知，不假报结果）
-  siteUrl: 'https://product-image-match.app.workbuddy.host/?sharecode=MTCP4KDYCY',
   autoSites: 'mercadolibre.com,mercadolibre.com.mx,mercadolibre.com.ar,mercadolibre.com.co,mercadolivre.com.br'
 };
+let cacheWrite = Promise.resolve();
 const CACHE_KEY = 'wbResults';      // { [productUrl]: result }
 const MAX_CACHE = 60;
-const GALLERY_MARK = 'wbAuto=1';    // 图库标签 URL 标记，避免把自身当商品页重复处理
-const PROCESSING_GUARD_MS = 180000; // 比对进行中 3 分钟内重复事件不重跑（观察器 120s 兜底会收口）
 
 const cfg = async () => (await chrome.storage.local.get(DEFAULTS));
 const now = () => Date.now();
@@ -52,122 +35,6 @@ function uniqueImages(d) {
   }
   return all;
 }
-const BATCH_SIZE = 12;   // 线上工具 autoImportFromQuery 单次上限
-function queryImages(d) {
-  return uniqueImages(d).slice(0, BATCH_SIZE);
-}
-/* 超过 12 张必须分批，不能静默截断（codex P1-3 验收：总数守恒）。
- * 每批独立 runId + 签名，全部批次收齐才出最终结论。 */
-function imageBatches(d) {
-  const all = uniqueImages(d);
-  const out = [];
-  for (let i = 0; i < all.length; i += BATCH_SIZE) {
-    out.push({ imgs: all.slice(i, i + BATCH_SIZE), offset: i, total: all.length });
-  }
-  return out;
-}
-
-/* 内容级去重：卖家常把同一张图上传多次，资产 ID 不同但内容完全一样，
- * imageKey 按资产去重抓不住，面板就会出现"多角度图全是同一张"。
- * 这里下载图片字节算 SHA-256（只读前 256KB 足够判定），视觉重复只留一张。
- * 取不到字节（网络失败/防盗链）按原样保留——宁可多显示也不误删真实角度图。 */
-async function hashUrlBytes(u) {
-  try {
-    const r = await fetch(u, { credentials: 'omit' });
-    if (!r.ok) return '';
-    const buf = await r.arrayBuffer();   // v2.2.0：全字节 SHA，不再只取前 256KB（codex P2-3）
-    const d = await crypto.subtle.digest('SHA-256', buf);
-    return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
-  } catch { return ''; }
-}
-async function dedupeByContent(images, reviewImages) {
-  const imgs = images || [], revs = reviewImages || [];
-  const [ih, rh] = await Promise.all([
-    Promise.all(imgs.map(hashUrlBytes)),
-    Promise.all(revs.map(hashUrlBytes))
-  ]);
-  const seen = new Set();
-  const outImgs = [], outRevs = [];
-  imgs.forEach((u, i) => {
-    const h = ih[i];
-    if (h) { if (seen.has(h)) return; seen.add(h); }   // 与前面内容相同 → 丢弃
-    outImgs.push(u);
-  });
-  revs.forEach((u, i) => {
-    const h = rh[i];
-    if (h) { if (seen.has(h)) return; seen.add(h); }   // 评论图与图库图同内容也去重
-    outRevs.push(u);
-  });
-  return { imgs: outImgs, reviews: outRevs };
-}
-
-/* v2.1.1 感知级去重：用户实拍发现"6 张图里还有重复"——那是卖家把同一张图
- * 重复上传，mlstatic 资产 ID 不同、字节也可能不同，SHA-256 抓不到。
- * 用 64bit dHash（9×8 灰度差分）做感知去重：汉明距离 ≤5/64 视为同一张，
- * 只保留先出现的一张（getImages 已保证先出现的质量最好）。取不到哈希就保留（fail-open）。 */
-const dhashCache = new Map();   // url -> Promise<hex|null>
-const DEDUP_HAMMING = 5;
-function hamming64(a, b) {
-  let n = 0;
-  for (let i = 0; i < 16; i++) {              // 64bit = 16 个 hex 字符，每字符 4 位
-    const x = parseInt(a[i], 16) ^ parseInt(b[i], 16);
-    n += (x & 1) + ((x >> 1) & 1) + ((x >> 2) & 1) + ((x >> 3) & 1);
-  }
-  return n;
-}
-function dHashOf(url) {
-  if (!dhashCache.has(url)) {
-    dhashCache.set(url, (async () => {
-      try {
-        if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return null;
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 10000);
-        const res = await fetch(url, { credentials: 'omit', signal: ctrl.signal });
-        clearTimeout(t);
-        if (!res.ok) return null;
-        const bmp = await createImageBitmap(await res.blob());
-        const W = 9, H = 8;
-        const cv = new OffscreenCanvas(W, H);
-        const cx = cv.getContext('2d', { willReadFrequently: true });
-        cx.drawImage(bmp, 0, 0, W, H);
-        bmp.close?.();
-        const d = cx.getImageData(0, 0, W, H).data;
-        const g = [];
-        for (let i = 0; i < W * H; i++) g.push(0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]);
-        let hex = '';
-        for (let y = 0; y < H; y++) {
-          for (let x = 0; x < H; x++) {
-            let bit = g[y * W + x] < g[y * W + x + 1] ? 1 : 0;
-            hex += bit;
-          }
-        }
-        // 64 bits -> 16 hex
-        let out = '';
-        for (let i = 0; i < 64; i += 4) out += parseInt(hex.slice(i, i + 4), 2).toString(16);
-        return out;
-      } catch { return null; }
-    })());
-  }
-  return dhashCache.get(url);
-}
-async function dedupePerceptual(list) {
-  try {
-    if (!Array.isArray(list) || list.length < 2) return list;
-    const hashes = await Promise.all(list.map(u => dHashOf(u)));
-    const keptH = [], out = [];
-    for (let i = 0; i < list.length; i++) {
-      const h = hashes[i];
-      if (!h) { out.push(list[i]); continue; }               // 取不到哈希 → 保留，不误删
-      if (keptH.some(k => hamming64(k, h) <= DEDUP_HAMMING)) continue;
-      keptH.push(h);
-      out.push(list[i]);
-    }
-    return out;
-  } catch { return list; }                                  // 去重失败不影响主流程
-}
-/* SKU 判重并入后台流程（v2.0.0 总版本）：以前 SKU 只在 popup 打开时本地算，
- * 自动流程（浮层/通知）完全没做 SKU 对比——用户看到的就是"新插件不比 SKU"。
- * 现在扫描完成即算 skuVerdict 并落盘，浮层、通知、popup 三处共用同一份结论。 */
 const SKU_VALID = s => /^MLM\d{7,14}$/i.test(s) || /^[A-Z]{2,5}-[A-Z0-9-]{2,}$/i.test(s) || /^[A-Z0-9]{8,20}$/i.test(s);
 let skuIndexPromise = null;
 function skuIndex() {
@@ -192,23 +59,6 @@ async function skuVerdictFor(candidates) {
   } catch { return null; }
 }
 
-function galleryUrlFor(d, siteUrl, productUrl, batch) {
-  const imgs = batch ? batch.imgs : queryImages(d);
-  if (!imgs.length) return null;
-  const sig = sigOf(d);
-  const runId = `${hash(productUrl)}-${now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const u = new URL(siteUrl);
-  for (const img of imgs) u.searchParams.append('img', img);
-  u.searchParams.set('autorun', '1');
-  u.searchParams.set('wbAuto', '1');
-  u.searchParams.set('wbFor', productUrl);
-  u.searchParams.set('wbSig', sig);
-  u.searchParams.set('wbRun', runId);                 // codex P1-5：回包必须校验 runId
-  u.searchParams.set('wbBatch', String(batch?.offset || 0));
-  u.searchParams.set('wbTotal', String(batch?.total || imgs.length));
-  return { url: u.toString(), imgs, sig, runId, offset: batch?.offset || 0, total: batch?.total || imgs.length };
-}
-
 async function readCache() {
   return (await chrome.storage.local.get(CACHE_KEY))[CACHE_KEY] || {};
 }
@@ -224,10 +74,10 @@ function broadcast(productUrl, result) {
  * 服务未启动时降级可用：结论标注"本机服务未连"，不阻塞内置 SKU 库与线上底图库比对。 */
 const SAME_SERVICE = 'http://127.0.0.1:8799';
 const SAME_ROUTES = { WB_SAME_CHECK: '/api/check', WB_SAME_SAVE: '/api/item', WB_SAME_DIFF: '/api/mark-diff', WB_SAME_HEALTH: '/api/health', WB_SAME_LIST: '/api/list' };
-const SAME_TIMEOUT_MS = 3000;   // 本机服务总时限：绝不因它卡住 SKU 秒回或整轮比对（codex P2-1）
+const SAME_TIMEOUT_MS = 4500;   // 本机服务总时限：绝不因它卡住 SKU 秒回或整轮比对（codex P2-1）
 let sameCircuit = { until: 0, error: '' };   // 简易熔断：连续失败后短暂跳过，避免每次都等超时
 async function sameService(path, body) {
-  if (path === '/api/check' && now() < sameCircuit.until) throw new Error('本机服务熔断中：' + sameCircuit.error);
+  if (path === '/api/compare' && now() < sameCircuit.until) throw new Error('本机服务熔断中：' + sameCircuit.error);
   const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), SAME_TIMEOUT_MS) : null;
   try {
@@ -241,26 +91,63 @@ async function sameService(path, body) {
     sameCircuit = { until: 0, error: '' };
     return await r.json();
   } catch (e) {
-    if (path === '/api/check') sameCircuit = { until: now() + 15000, error: String(e?.message || e) };
+    if (path === '/api/compare') sameCircuit = { until: now() + 15000, error: String(e?.message || e) };
     throw e;
   } finally { if (timer) clearTimeout(timer); }
 }
+function isMarketImage(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+      (url.hostname === 'mlstatic.com' || url.hostname.endsWith('.mlstatic.com'));
+  } catch {
+    return false;
+  }
+}
+
+async function pictureSample(url, signal) {
+  const response = await fetch(url, { signal, redirect: 'error' });
+  if (!response.ok) throw new Error('读取图片失败');
+  const blob = await response.blob();
+  if (blob.size > 8 * 1024 * 1024) throw new Error('图片过大');
+  const image = await createImageBitmap(blob);
+  try {
+    const scale = Math.min(1, 256 / Math.max(image.width, image.height));
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(image.width * scale)),
+                                      Math.max(1, Math.round(image.height * scale)));
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    const reduced = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+    const bytes = new Uint8Array(await reduced.arrayBuffer());
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  } finally {
+    image.close();
+  }
+}
+
 async function sameCheck(data) {
   try {
-    const j = await sameService('/api/check', {
-      // v2.2.0 统一人工否决契约（codex P1-6）：queryItemId / matchedItemId / matchedImageHash / decision / version
-      queryItemId: data.itemId || null,
-      matchedItemId: null,
-      matchedImageHash: null,
-      decision: 'check',
-      version: 1,
-      itemId: data.itemId || null,       // 兼容旧服务
-      title: data.name || '',
-      url: data.url || '',
-      repImage: (data.images || [])[0] || null,
-      pageType: data.pageType || 'other'
+    const itemId = data.itemId || null;
+    const sku = await sameService('/api/check', { itemId });
+    if (sku.stage1?.duplicate) return { available: true, ...sku };
+    const compareImages = uniqueImages(data).filter(isMarketImage);
+    const samples = {};
+    const controller = new AbortController();
+    const views = compareImages.slice(0, 12).map(async url => {
+      try { samples[url] = await pictureSample(url, controller.signal); }
+      catch { /* 服务端记录未取到的图片 */ }
     });
-    return { available: true, ...j };
+    let deadline;
+    try {
+      await Promise.race([Promise.all(views), new Promise(resolve => {
+        deadline = setTimeout(() => { controller.abort(); resolve(); }, 4000);
+      })]);
+    } finally {
+      clearTimeout(deadline);
+    }
+    const comparison = await sameService('/api/compare', { itemId, compareImages, samples });
+    return { available: true, ...comparison };
   } catch (e) {
     return { available: false, error: String(e?.message || e), stage1: { duplicate: false }, stage2: { duplicate: false } };
   }
@@ -293,10 +180,13 @@ function buildSetVerdict(result) {
     return { level: 'dup', state: 'confirmed_same', summary: `重复商品 · 本机库已收录${who ? `（${who}）` : ''}` };
   }
   // ② 未完成优先：error / 未 done / 批次未收齐——即便有候选也不下结论
+  if ((n > 0 || same?.stage2?.duplicate) && result.error) {
+    return { level: 'candidate', state: 'candidate', summary: '发现疑似同款（比对范围有限）· ' + result.error };
+  }
   const incomplete = result.error || result.galleryDone === false ||
     (result.batchTotal > 1 && (result.batchDone || 0) < result.batchTotal);
   if (incomplete) {
-    return { level: 'warn', state: 'incomplete', summary: '比对未完成 · ' + (result.error || '图库未返回结论' || '分批比对进行中') };
+    return { level: 'warn', state: 'incomplete', summary: '比对未完成 · ' + (result.error || '图库未返回结论') };
   }
   // ③ 图库明确确认的同款（需 candidate.confirmed，非第一张卡片）
   if (confirmedHits.length) {
@@ -315,7 +205,7 @@ function buildSetVerdict(result) {
   const sameOff = same && !same.available ? ' · 本机服务未连' : '';
   return {
     level: 'ok', state: 'no_match',
-    summary: '未发现重复 · ' + (skuSeen ? 'SKU 识别到但不在自有库，' : '') + '底图库无同款/相似' + sameOff
+    summary: '未发现重复 · ' + (skuSeen ? 'SKU 识别到但不在自有库，' : '') + '本机底图库未发现相似候选' + sameOff
   };
 }
 
@@ -323,17 +213,17 @@ function buildSetVerdict(result) {
  * 双通道：① 给商品页 content script 发 WB_SHOW_VERDICT，就地弹浮层；
  *        ② Windows 桌面通知（notifyMode=both/desktop 时）。
  * 绝不因为"没匹配到"就静默：无同款也是一条明确结论。 */
-async function notifyUser(productUrl, result) {
+async function notifyUser(productUrl, result, desktop = true) {
   const c = await cfg();
   const mode = c.notifyMode || 'both';
-  if (mode === 'off') return;
+  if (mode === 'off' && !result.scan) return;
   const v = buildSetVerdict(result);
   const title = v.summary;
   let msg = (result.scan?.name || '').slice(0, 60) || productUrl.slice(0, 60);
   const cnt = result.scan?.imageCounts;
   if (cnt) msg += ` · 识别到 ${cnt.angles ?? 0} 张角度图 + ${cnt.reviews ?? 0} 张评论图`;
   // ① 页面浮层（就地展示集合级结论 + 命中配对，由 content.js 渲染）
-  if (mode === 'both' || mode === 'page') {
+  if (result.scan || mode === 'both' || mode === 'page') {
     try {
       const tabs = await productTabs(productUrl);
       for (const t of tabs) {
@@ -351,7 +241,7 @@ async function notifyUser(productUrl, result) {
   }
   // ② 桌面通知（同时记一条审计日志，便于确认"确实通知过"，也供排障）
   let noticeSent = false;
-  if ((mode === 'both' || mode === 'desktop') && chrome.notifications?.create) {
+  if (desktop && (mode === 'both' || mode === 'desktop') && chrome.notifications?.create) {
     try {
       chrome.notifications.create(`wb-${hash(productUrl)}-${now()}`, {
         type: 'basic',
@@ -370,15 +260,12 @@ async function notifyUser(productUrl, result) {
   } catch { /* 审计失败不影响主流程 */ }
 }
 
-/* 模型加载卡住/失败判定：这类错误是"如实告知 + 自动重试"，不是成功结果。
- * 只有明确拿到候选图（matches>0）或工具报"查找完成"才算成功。 */
-function isRetryableFailure(msg) {
-  const s = ((msg.error || '') + ' ' + (msg.status || '')).toLowerCase();
-  if (msg.done === true) return false;                      // 工具明确完成，即便 0 结果也不重试
-  if ((msg.items || []).length > 0) return false;            // 已拿到候选图，不重试
-  return /超时|卡住|失败|timeout|模型|加载|导入失败|查找失败|error|network|断流/.test(s);
+function writeResult(productUrl, patch) {
+  const write = cacheWrite.then(() => saveResult(productUrl, patch));
+  cacheWrite = write.catch(() => {});
+  return write;
 }
-async function writeResult(productUrl, patch) {
+async function saveResult(productUrl, patch) {
   const all = await readCache();
   const prev = all[productUrl] || {};
   const next = { ...prev, ...patch, productUrl, updatedAt: now() };
@@ -393,9 +280,8 @@ async function writeResult(productUrl, patch) {
   return next;
 }
 
-function isGalleryUrl(url) { return !!url && url.includes(GALLERY_MARK); }
 function isProductUrl(url, c) {
-  if (!url || !/^https?:/.test(url) || isGalleryUrl(url)) return false;
+  if (!url || !/^https?:/.test(url)) return false;
   try {
     const u = new URL(url);
     const h = u.hostname.toLowerCase();
@@ -421,30 +307,12 @@ async function productTabs(productUrl) {
   let tabs = [];
   try { tabs = await chrome.tabs.query({}); } catch { return []; }
   return tabs.filter(t => {
-    if (!t?.url || isGalleryUrl(t.url)) return false;
+    if (!t?.url) return false;
     try {
       const u = new URL(t.url);
       return u.hostname === target.hostname && u.pathname === target.pathname;
     } catch { return false; }
   });
-}
-
-async function getGalleryTabId() {
-  try { return (await chrome.storage.session.get('galleryTabId')).galleryTabId || null; }
-  catch { return null; }
-}
-async function setGalleryTabId(id) {
-  try { await chrome.storage.session.set({ galleryTabId: id }); } catch { /* 忽略 */ }
-}
-async function openGalleryTab(url) {
-  const old = await getGalleryTabId();
-  if (old) {
-    const t = await chrome.tabs.get(old).catch(() => null);
-    if (t) { await chrome.tabs.update(old, { url, active: false }); return old; }
-  }
-  const t = await chrome.tabs.create({ url, active: false });
-  await setGalleryTabId(t.id);
-  return t.id;
 }
 
 async function scanTab(tabId) {
@@ -455,246 +323,62 @@ async function scanTab(tabId) {
   return out.data;
 }
 
+const running = new Map();
+const RESULT_VERSION = 3;
+
 async function ensureResult(tabId, productUrl, force) {
-  const c = await cfg();
-  if (!c.autoProcess && !force) return { skipped: 'autoProcess=off' };
-  const cache = await readCache();
-  const prev = cache[productUrl];
-  const ttl = Math.max(1, Number(c.ttlHours) || 24) * 3600e3;
-  // 处理中防重：页面重复 complete / SPA 跳转 / 用户连点都不能让后台又从头做一遍
-  if (!force && prev && prev.state === 'matching' && prev.updatedAt &&
-      (now() - prev.updatedAt < PROCESSING_GUARD_MS)) {
-    return { processing: true, result: prev };
-  }
-  // 幂等：同页同图、结果已固定、未过期 → 直接返回（v2.2.0：先做轻量内容复核，
-  // 当前图集签名与缓存 sig 不一致就重扫，杜绝 codex P2-3「图片变了仍吃旧缓存」）。
-  if (!force && prev && prev.state === 'done' && prev.sig &&
-      prev.updatedAt && (now() - prev.updatedAt < ttl)) {
-    try {
-      const nowSig = sigOf(await scanTab(tabId));
-      if (nowSig === prev.sig) return { cached: true, result: prev };
-    } catch { return { cached: true, result: prev }; }   // 取不到页面则保守用缓存
-  }
-
-  const data = await scanTab(tabId);
-  // 内容级去重：多角度图里"资产ID不同但内容相同"的重复图只保留一张
+  const config = await cfg();
+  if (!isProductUrl(productUrl, config) || (!config.autoProcess && !force)) return { skipped: true };
+  if (running.has(productUrl)) return running.get(productUrl);
+  const task = processProduct(tabId, productUrl, force, config);
+  running.set(productUrl, task);
   try {
-    const dd = await dedupeByContent(data.images, data.reviewImages);
-    if (dd.imgs.length !== (data.images || []).length ||
-        dd.reviews.length !== (data.reviewImages || []).length) {
-      data.images = dd.imgs;
-      data.reviewImages = dd.reviews;
-      data.contentDeduped = true;
+    return await task;
+  } finally {
+    running.delete(productUrl);
+  }
+}
+
+async function processProduct(tabId, productUrl, force, config) {
+  const previous = (await readCache())[productUrl];
+  let data;
+  let result;
+  try {
+    data = await scanTab(tabId);
+    const sig = sigOf(data);
+    const ttl = Math.max(1, Number(config.ttlHours) || 24) * 3600e3;
+    if (!force && previous?.version === RESULT_VERSION &&
+        previous.sig === sig && now() - previous.updatedAt < (previous.error ? 60000 : ttl)) {
+      await notifyUser(productUrl, previous, false);
+      return { result: previous, cached: true };
+    }
+    const skuVerdict = await skuVerdictFor(data.skuCandidates);
+    data.skuVerdict = skuVerdict;
+    result = { scan: data, sig, skuVerdict, matches: [], sameVerdict: null, error: '' };
+    if (skuVerdict?.duplicate) {
+      result.galleryStatus = 'SKU 精确命中，已跳过图片比对';
     } else {
-      data.images = dd.imgs; data.reviewImages = dd.reviews;
+      const same = await sameCheck(data);
+      result.sameVerdict = same;
+      result.matches = same.matches || [];
+      if (same.stage1?.duplicate) {
+        result.galleryStatus = '本机 SKU 已收录，已跳过图片比对';
+      } else if (!same.available || same.imageError) {
+        result.error = same.imageError || ('本机图库不可用：' + same.error);
+      } else {
+        result.galleryStatus = '已比对 ' + same.checked + ' 张网页图 / ' + same.librarySize + ' 张本机底图';
+      }
     }
-  } catch { /* 去重失败不影响主流程，按原样送检 */ }
-  // v2.1.1 感知级去重（dHash）：同一张图被卖家重复上传（资产ID不同、字节不同）也要并成唯一
-  try {
-    const before = (data.images || []).length;
-    data.images = await dedupePerceptual(data.images);
-    data.reviewImages = await dedupePerceptual(data.reviewImages);
-    if (Array.isArray(data.descImages)) data.descImages = await dedupePerceptual(data.descImages);
-    data.dedupRemoved = Math.max(0, before - (data.images || []).length);
-    if (data.dedupRemoved > 0) data.perceptualDeduped = true;
-    // 整合成唯一集合：角度图 + 介绍图 + 评论实拍，作为「一个商品」整体送底图库，不是一张张零散比
-    data.compareImages = [...(data.images || []), ...(data.descImages || []), ...(data.reviewImages || [])];
-    data.imageCounts = {
-      angles: (data.images || []).length,
-      descs: (data.descImages || []).length,
-      reviews: (data.reviewImages || []).length
-    };
-  } catch { /* fail-open */ }
-  // v2.2.0 精确 SKU 先查（codex P2-1）：CPU 查表，绝不等本机服务/图片下载。
-  // 命中 = 唯一可自动终局的重复，秒出结果、跳过图片比对；未命中才继续。
-  const skuVerdict = await skuVerdictFor(data.skuCandidates);
-  if (skuVerdict) data.skuVerdict = skuVerdict;
-  if (skuVerdict?.duplicate) {
-    const exact = await writeResult(productUrl, {
-      state: 'done', scan: data, skuVerdict, sameVerdict: null,
-      sig: sigOf(data), queryImages: [], matches: [],
-      galleryStatus: 'SKU 精确命中，跳过图片比对', error: '',
-      batchTotal: 0, batchDone: 0,
-      runCount: (prev?.runCount || 0) + 1
-    });
-    await notifyUser(productUrl, exact);   // 只通知一次
-    return { result: exact, exactSku: true };
+  } catch (error) {
+    result = { scan: data || null, matches: [], error: '扫描失败：' + String(error.message || error) };
   }
-
-  // 未命中 SKU：才做图片去重、本机服务（带超时）与线上图库比对。
-  const sameVerdict = await sameCheck(data);
-  // 本机 stage1（已收录的精确 SKU）也算终局；stage2 dHash 只作候选，不再跳过图库（codex P1-4）
-  if (sameVerdict?.stage1?.duplicate) {
-    const exact = await writeResult(productUrl, {
-      state: 'done', scan: data, skuVerdict, sameVerdict,
-      sig: sigOf(data), queryImages: [], matches: [],
-      galleryStatus: '本机库已收录，跳过图片比对', error: '',
-      batchTotal: 0, batchDone: 0,
-      runCount: (prev?.runCount || 0) + 1
-    });
-    await notifyUser(productUrl, exact);
-    return { result: exact, exactSku: true };
-  }
-
-  const batches = imageBatches(data);
-  const first = batches[0] || null;
-  if (!first || !first.imgs.length) {
-    // 拆开「无可比图」与「SKU 命中」，绝不写假 error 或重复通知（codex P1-4）
-    const r = await writeResult(productUrl, {
-      state: 'done', scan: data, skuVerdict, sameVerdict,
-      sig: sigOf(data), queryImages: [], matches: [],
-      galleryStatus: '页面未识别到可比对图片', error: '',
-      batchTotal: 0, batchDone: 0,
-      runCount: (prev?.runCount || 0) + 1
-    });
-    await notifyUser(productUrl, r);
-    return { result: r, noImages: true };
-  }
-  const g = galleryUrlFor(data, c.siteUrl, productUrl, first);
-  const staged = await writeResult(productUrl, {
-    state: 'matching',
-    scan: data,
-    skuVerdict,
-    sameVerdict,
-    sig: g.sig,
-    runId: g.runId,
-    queryImages: g.imgs,
-    matches: [],
-    galleryStatus: `底图库比对中 1/${batches.length}`,
-    error: '',
-    batchTotal: batches.length, batchDone: 0,
-    batchOffsets: batches.map(b => b.offset),
-    retryCount: 0,
-    runCount: (prev?.runCount || 0) + 1
+  const fixed = await writeResult(productUrl, {
+    ...result, state: 'done', version: RESULT_VERSION, galleryDone: !result.error,
+    batchTotal: 0, batchDone: 0, runCount: (previous?.runCount || 0) + 1
   });
-  await writeResult(productUrl, { galleryUrl: g.url });
-  if (c.galleryMode === 'iframe') {
-    try {
-      const tabs = await productTabs(productUrl);
-      for (const t of tabs) chrome.tabs.sendMessage(t.id, {
-        type: 'WB_EMBED_GALLERY', url: g.url, wbFor: productUrl
-      }).catch(() => {});
-    } catch { await openGalleryTab(g.url); }
-  } else {
-    await openGalleryTab(g.url);
-  }
-  return { started: true, sig: g.sig, runId: g.runId, batches: batches.length, mode: c.galleryMode || 'background' };
+  await notifyUser(productUrl, fixed);
+  return { result: fixed };
 }
-
-/* 观察器回传：把「查询图 ↔ 图库候选」显式配对后固定，位置不再依赖对端 DOM 顺序。
- * 后台筛选：丢掉没有查询图、没有候选图的空组。 */
-async function finishGallery(msg, senderTabId) {
-  const all = await readCache();
-  const productUrl = msg.wbFor;
-  if (!productUrl) return { error: '缺少 wbFor' };
-  const prevAll = all[productUrl];
-  if (prevAll?.galleryStatus?.includes('跳过图片比对') || prevAll?.galleryStatus?.includes('跳过线上比对')) {
-    return { ignored: 'decisive-verdict' };   // SKU 精确命中后迟到的回包不改写结论
-  }
-
-  // codex P1-5 回包校验：runId + 签名 + 批次，任一不符直接丢弃（防旧包覆盖新重判）
-  const prev = prevAll || {};
-  if (prev.runId && msg.wbRun && msg.wbRun !== prev.runId) return { ignored: 'stale-run' };
-  if (prev.sig && msg.wbSig && msg.wbSig !== prev.sig) return { ignored: 'stale-signature' };
-  const batch = Number(msg.wbBatch || 0);
-
-  // 只关闭"真正的图库标签"；当前页 iframe 模式 sender 是商品页 tab，绝不能误关。
-  let galleryTabId = null;
-  if (senderTabId != null) {
-    try {
-      const t = await chrome.tabs.get(senderTabId);
-      if (isGalleryUrl(t?.url)) galleryTabId = senderTabId;
-    } catch { /* 标签已关闭 */ }
-  }
-  const imgs = prev.queryImages || msg.imgs || [];
-  const angleCount = (prev.scan?.images || []).length;
-  const matches = (msg.items || []).map(x => {
-    const query = imgs[x.index] || '';
-    return {
-      index: x.index, query,
-      kind: x.index >= angleCount ? (x.index < angleCount + (prev.scan?.descImages || []).length ? '介绍图' : '买家评论实拍图') : '商品多角度图',
-      title: x.title || '图库候选',
-      sub: x.sub || '',
-      src: x.src || '',
-      // 图库只有在明确给出人工确认/高可信判定时才 confirmed；相似候选一律 false（codex P1-1）
-      confirmed: x.confirmed === true || /confirmed_same|已确认同款/i.test(String(x.verdict || '')),
-      verdict: x.verdict || (x.confirmed ? 'confirmed_same' : 'candidate')
-    };
-  }).filter(x => x.query && x.src);
-
-  const c = await cfg();
-  const maxRetry = Math.max(0, Number(c.autoRetry ?? 2) || 0);
-  const used = prev.retryCount || 0;
-
-  // 模型卡住/彻底失败：如实告知并在额度内自动重试一次新的图库加载。
-  if (isRetryableFailure(msg) && used < maxRetry) {
-    await writeResult(productUrl, {
-      state: 'matching', retryCount: used + 1,
-      galleryStatus: msg.status || '',
-      error: (msg.error || msg.status || '模型加载不稳定') + ` · 正在自动重试 ${used + 1}/${maxTimeoutLabel(maxRetry)}`,
-      updatedAt: now()
-    });
-    try {
-      const u = new URL(prev.galleryUrl || c.siteUrl);
-      u.searchParams.set('wbRetry', String(used + 1));
-      const retryUrl = u.toString();
-      if (c.galleryMode === 'iframe') {
-        const tabs = await productTabs(productUrl);
-        for (const t of tabs) chrome.tabs.sendMessage(t.id, {
-          type: 'WB_EMBED_GALLERY', url: retryUrl, wbFor: productUrl
-        }).catch(() => {});
-      } else { await openGalleryTab(retryUrl); }
-    } catch { /* 重开失败由下次兜底收口 */ }
-    if (!c.keepGalleryTab && galleryTabId) {
-      try { await chrome.tabs.remove(galleryTabId); } catch {}
-      if ((await getGalleryTabId()) === galleryTabId) await setGalleryTabId(null);
-    }
-    return { retry: used + 1, state: 'matching' };
-  }
-
-  const batchTotal = prev.batchTotal || 1;
-  const batchDone = Math.max(prev.batchDone || 0, batch + 1);
-  const allMatches = [...(prev.matches || []), ...matches];
-  if (batchDone < batchTotal) {
-    // 还有后续分批：累计候选，继续下一批，不下总结论、不通知（只通知一次）
-    const nextOffset = (prev.batchOffsets || [])[batchDone];
-    const d = prev.scan || {};
-    const nextBatch = { imgs: uniqueImages(d).slice(nextOffset, nextOffset + BATCH_SIZE), offset: nextOffset, total: batchTotal * BATCH_SIZE };
-    const g = galleryUrlFor(d, c.siteUrl, productUrl, nextBatch);
-    await writeResult(productUrl, {
-      state: 'matching', matches: allMatches, batchDone,
-      galleryStatus: `底图库比对中 ${batchDone + 1}/${batchTotal}`,
-      error: '',
-      runId: g.runId, queryImages: g.imgs,
-      retryCount: 0, updatedAt: now()
-    });
-    if (c.galleryMode === 'iframe') {
-      const tabs = await productTabs(productUrl);
-      for (const t of tabs) chrome.tabs.sendMessage(t.id, {
-        type: 'WB_EMBED_GALLERY', url: g.url, wbFor: productUrl
-      }).catch(() => {});
-    } else { await openGalleryTab(g.url); }
-    return { batch: batchDone, of: batchTotal, state: 'matching' };
-  }
-
-  // 所有批次收齐：一次最终结论、一次通知
-  const finalError = (msg.error || (msg.done ? '' : '图库未完成比对，已固定当前结果'));
-  const result = await writeResult(productUrl, {
-    state: 'done',
-    matches: allMatches,
-    galleryStatus: msg.status || '',
-    galleryDone: !!msg.done,
-    error: finalError,
-    batchDone, retryCount: used
-  });
-  await notifyUser(productUrl, result);
-  if (!c.keepGalleryTab && galleryTabId) {
-    try { await chrome.tabs.remove(galleryTabId); } catch { /* 已关闭 */ }
-    if ((await getGalleryTabId()) === galleryTabId) await setGalleryTabId(null);
-  }
-  return { matches: allMatches.length, state: result.state, error: finalError };
-}
-function maxTimeoutLabel(n) { return String(n); }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
@@ -705,11 +389,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       catch (e) { return { ok: false, error: String(e?.message || e) }; }
     }
     switch (msg?.type) {
-      case 'WB_GALLERY_RESULT':
-        return await finishGallery(msg, sender?.tab?.id);
       case 'WB_GET_RESULT': {
         const all = await readCache();
-        return { result: all[msg.productUrl] || null };
+        const result = all[msg.productUrl];
+        if (result && result.version !== RESULT_VERSION) {
+          return { result: { ...result, state: 'done', matches: [], error: '请重新扫描本页以取得新版比对结果' } };
+        }
+        return { result: result || null };
       }
       case 'WB_REFRESH': {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -724,7 +410,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case 'WB_STATUS': {
         const c = await cfg();
-        return { config: c, galleryTabId: await getGalleryTabId() };
+        return { config: c, version: RESULT_VERSION };
       }
       default:
         return null;   // WB_RESULT_UPDATED 等广播：SW 自己不需要处理
@@ -737,11 +423,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status !== 'complete') return;
   const url = tab?.url || '';
-  // 顶层图库标签就绪 → 注入观察器（iframe 里的图库由下方 webNavigation 注入）
-  if (isGalleryUrl(url)) {
-    injectGalleryObserver(tabId, 0);
-    return;
-  }
   (async () => {
     const c = await cfg();
     if (!isProductUrl(url, c)) return;
@@ -749,57 +430,9 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   })();
 });
 
-/* 图库就绪注入观察器：webNavigation 覆盖顶层图库标签 + 当前页内嵌 iframe 两种承载。
- * frameId 精确落到图库那个 frame，商品页自身不会被误注入。 */
-function injectGalleryObserver(tabId, frameId) {
-  return chrome.scripting.executeScript({
-    target: { tabId, frameIds: [frameId] }, files: ['gallery-observer.js']
-  }).catch(() => {});
-}
-if (chrome.webNavigation?.onCompleted) {
-  chrome.webNavigation.onCompleted.addListener(d => {
-    if (d.frameId == null) return;
-    if (isGalleryUrl(d.url)) injectGalleryObserver(d.tabId, d.frameId);
-  });
-  // iframe 可能在 onCompleted 之后才由 JS 改 src，补充 onReferenceFragmentUpdated 场景
-  chrome.webNavigation.onDOMContentLoaded?.addListener(d => {
-    if (d.frameId != null && isGalleryUrl(d.url)) injectGalleryObserver(d.tabId, d.frameId);
-  });
-}
-
-/* 自愈收口：popup 探测到旧 SW 会写 wbPendingUpgrade 标记后 reload。
- * 新 SW 启动读到此标记 → 给已开的图库标签补注入观察器、把已打开的商品页补扫一遍，
- * 并把结果广播给可能重新打开的 popup。标记处理后删除，只补扫一次，不会循环。 */
-async function finishPendingUpgrade() {
-  let pending;
-  try { pending = (await chrome.storage.local.get('wbPendingUpgrade')).wbPendingUpgrade; }
-  catch { return; }
-  if (!pending) return;
-  await chrome.storage.local.remove('wbPendingUpgrade');
-  const c = await cfg();
-  let tabs = [];
-  try { tabs = await chrome.tabs.query({}); } catch { return; }
-  for (const t of tabs) {
-    const url = t?.url || '';
-    if (isGalleryUrl(url)) {
-      await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gallery-observer.js'] }).catch(() => {});
-    } else if (isProductUrl(url, c)) {
-      await ensureResult(t.id, url, false).catch(() => {});
-    }
+chrome.runtime.onInstalled.addListener(async () => {
+  await chrome.storage.local.remove(['siteUrl', 'galleryMode', 'keepGalleryTab', 'autoRetry', 'wbPendingUpgrade']);
+  for (const tab of await chrome.tabs.query({ active: true })) {
+    await ensureResult(tab.id, tab.url, false);
   }
-}
-chrome.runtime.onInstalled.addListener(() => {
-  // 升级/新装都强制默认「当前页 iframe」；其余保留用户既有配置
-  chrome.storage.local.get(DEFAULTS, cur => chrome.storage.local.set({ ...DEFAULTS, ...(cur || {}), galleryMode: 'iframe' }));
 });
-/* 一次性迁移：老用户本地存的是 background，改 DEFAULTS 不会覆盖已存值。
- * 升级后启动强制切到 iframe 并打标记；标记存在后不再改，尊重用户之后手动切回。 */
-async function migrateIframeDefault() {
-  try {
-    const st = await chrome.storage.local.get('wbIframeDefaultMigrated');
-    if (st.wbIframeDefaultMigrated) return;
-    await chrome.storage.local.set({ galleryMode: 'iframe', wbIframeDefaultMigrated: true });
-  } catch { /* 忽略 */ }
-}
-migrateIframeDefault();
-finishPendingUpgrade();
