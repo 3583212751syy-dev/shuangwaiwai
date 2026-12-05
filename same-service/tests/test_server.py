@@ -8,6 +8,7 @@ import os
 import shutil
 import sys
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -135,8 +136,26 @@ check(len(gallery["matches"]) == 1 and gallery["matches"][0]["title"] == "Fixtur
 check(gallery["matches"][0]["src"].startswith("data:image/jpeg;base64,"),
       "候选缩略图在本机生成")
 check(not gallery["matches"][0].get("confirmed"), "图片指纹只能给出候选")
-exact = srv.compare_gallery({"itemId": "MLM100000001", "compareImages": [url]})
-check(exact["stage1"]["duplicate"] and not exact["checked"], "精确 SKU 不读取图片")
+exact = srv.compare_gallery({"itemId": "MLM100000001", "compareImages": [url],
+                             "samples": {url: base64.b64encode(encoded.getvalue()).decode()}})
+check(exact["stage1"]["duplicate"] and exact["checked"] == 1 and exact["ownImageMatch"],
+      "Known SKU still compares its existing product image")
+update = {"itemId": "MLM100000001", "repImage": url, "supplement": True}
+with patch.object(srv.urllib.request, "build_opener") as opener:
+    opener.return_value.open.side_effect = lambda *args, **kwargs: io.BytesIO(IMG_A_DIFF)
+    before = len(srv._items)
+    added = srv.do_item(update)
+    repeated = srv.do_item(update)
+    srv.load()
+    check(added["images"] == 1 and repeated["alreadyHaveImages"] and len(srv._items) == before,
+          "Supplement saves one image, preserves the SKU record, and is safe to retry")
+new_encoded = io.BytesIO()
+with Image.open(io.BytesIO(IMG_A_DIFF)) as sample:
+    sample.thumbnail((256, 256))
+    sample.save(new_encoded, format="JPEG", quality=85)
+new_view = srv.compare_gallery({"itemId": "MLM100000001", "compareImages": [url],
+                                "samples": {url: base64.b64encode(new_encoded.getvalue()).decode()}})
+check(new_view["ownImageMatch"], "Supplemented image remains searchable after reload")
 missing = srv.compare_gallery({"itemId": "MLM100000007", "compareImages": ["https://example.com/a"]})
 check(bool(missing.get("imageError")), "无法使用的图片必须报告未完成")
 

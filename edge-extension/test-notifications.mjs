@@ -42,8 +42,8 @@ assert.equal(apply({ itemId: 'MLM3841990938' }, [match])[0].confirmed, false);
 await notify('https://fixture.test/target', { state: 'done', scan: target, matches: apply(target, [match]) });
 assert.equal(sent.length, 1);
 const { id, options } = sent[0];
-assert.match(options.title, /^🔴.*已人工核实/);
-assert.match(options.iconUrl, /notice-red\.png$/);
+assert.match(options.title, /^🔴.*(?:已人工核实|图库确认)/);
+assert.equal(options.iconUrl, 'data:image/jpeg;base64,FIXTURE');
 assert.equal(options.requireInteraction, true);
 assert.equal(options.buttons[0].title, '确认收到');
 assert.equal(options.imageUrl, 'data:image/jpeg;base64,FIXTURE');
@@ -65,4 +65,11 @@ assert.match(sent[2].options.iconUrl, /notice-green\.png$/);
 assert.equal(sent[2].options.requireInteraction, undefined);
 await notify('https://fixture.test/partial', { state: 'done', scan: target, error: '部分图片未读取' });
 assert.equal(sent.length, 3);
+await notify('https://fixture.test/sku', {
+  state: 'done', scan: { ...target, itemId: 'MLM4745411355' },
+  skuVerdict: { duplicate: true, hits: [{ sku: 'MLM4745411355' }] },
+  sameVerdict: { checked: 3 }, matches: []
+});
+assert.match(sent[3].options.title, /SKU.*未找到同款图/);
+assert.equal(sent[3].options.iconUrl, 'data:image/jpeg;base64,FIXTURE');
 console.log('PASS: reviewed same item, two non-matching controls, red acknowledgement, green result, and main image');

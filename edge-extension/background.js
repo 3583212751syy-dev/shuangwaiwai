@@ -176,7 +176,6 @@ async function sameCheck(data) {
     const itemId = data.itemId || null;
     const product = { title: data.name, specifications: data.specs, description: data.description };
     const sku = await sameService('/api/check', { itemId });
-    if (sku.stage1?.duplicate) return { available: true, ...sku };
     const compareImages = uniqueImages(data).filter(isMarketImage);
     const requested = compareImages.slice(0, 36);
     const samples = {};
@@ -213,7 +212,6 @@ async function sameCheck(data) {
     const comparisons = settled.filter(batch => batch.status === 'fulfilled').map(batch => batch.value);
     if (!comparisons.length) throw settled[0].reason;
     const newlyRecorded = comparisons.find(batch => batch.stage1?.duplicate);
-    if (newlyRecorded) return { available: true, ...newlyRecorded };
     const checked = comparisons.reduce((count, batch) => count + batch.checked, 0);
     const librarySize = Math.max(...comparisons.map(batch => batch.librarySize));
     const stage2 = comparisons.map(batch => batch.stage2).filter(hit => hit?.duplicate)
@@ -223,7 +221,7 @@ async function sameCheck(data) {
       .sort((a, b) => a.distance - b.distance).slice(0, 5);
     const imageError = !checked ? comparisons[0].imageError :
       checked < compareImages.length ? '已比对 ' + checked + '/' + compareImages.length + ' 张网页图，本轮已结束' : '';
-    return { available: true, checked, librarySize, stage2, matches, imageError };
+    return { available: true, stage1: newlyRecorded?.stage1 || sku.stage1, ownImageMatch: comparisons.some(batch => batch.ownImageMatch), galleryImageMatch: comparisons.some(batch => batch.galleryImageMatch), checked, librarySize, stage2, matches, imageError };
   } catch (e) {
     return { available: false, error: String(e?.message || e), stage1: { duplicate: false }, stage2: { duplicate: false } };
   }
@@ -255,13 +253,17 @@ function buildSetVerdict(result) {
   const n = matches.length;
   const confirmedHits = matches.filter(m => m.confirmed === true);
 
+  const imageStatus = result.error ? ' · 图片比对未完成'
+    : same?.ownImageMatch || same?.galleryImageMatch || confirmedHits.length || same?.stage2?.confirmed ? ' · 已找到同款图'
+    : n || same?.stage2?.duplicate ? ' · 有相似图待核对' : ' · 未找到同款图';
+
   // ① 唯一可自动终局的重复：精确 SKU / 已人工确认收录的本机 SKU
   if (sku?.duplicate) {
-    return { level: 'dup', state: 'confirmed_same', summary: `重复商品 · SKU 命中自有库（${(sku.hits || []).map(h => h.sku).join('、')}）` };
+    return { level: 'dup', state: 'confirmed_same', summary: `重复商品 · SKU 命中自有库（${(sku.hits || []).map(h => h.sku).join('、')}）` + imageStatus };
   }
   if (same?.available && same.stage1?.duplicate) {
     const who = same.stage1.itemId || same.stage1.recorded?.itemId || '';
-    return { level: 'dup', state: 'confirmed_same', summary: `重复商品 · 本机库已收录${who ? `（${who}）` : ''}` };
+    return { level: 'dup', state: 'confirmed_same', summary: `重复商品 · 本机库已收录${who ? `（${who}）` : ''}` + imageStatus };
   }
   // ② 未完成优先：error / 未 done / 批次未收齐——即便有候选也不下结论
   if ((n > 0 || same?.stage2?.duplicate) && result.error) {
@@ -289,28 +291,30 @@ function buildSetVerdict(result) {
   const sameOff = same && !same.available ? ' · 本机服务未连' : '';
   return {
     level: 'ok', state: 'no_match',
-    summary: '未发现重复 · ' + (skuSeen ? 'SKU 识别到但不在自有库，' : '') + '本机底图库未发现相似候选' + sameOff
+    summary: '未发现重复 · ' + (skuSeen ? '商品编号已读取，自有 SKU 库未命中；' : '') + '本机底图库未发现相似候选' + sameOff
   };
 }
 
 async function notificationImage(scan) {
   const mainImage = scan?.rep || scan?.images?.[0];
   if (!isMarketImage(mainImage)) return null;
-  const controller = new AbortController();
-  let timer;
+  const preview = new URL(mainImage);
+  preview.pathname = preview.pathname.replace(/-O\.(?=[^.]+$)/i, '-I.');
+  const candidates = [...new Set([preview.href, mainImage])];
+  const controllers = candidates.map(() => new AbortController());
+  const timer = setTimeout(() => controllers.forEach(controller => controller.abort()), 3500);
   try {
-    const picture = await Promise.race([
-      pictureSample(mainImage, controller.signal),
-      new Promise(resolve => {
-        timer = setTimeout(() => { controller.abort(); resolve(null); }, 1500);
-      })
-    ]);
-    const bytes = typeof picture === 'string' ? picture : picture?.b64;
-    return bytes ? 'data:image/jpeg;base64,' + bytes : null;
+    return await Promise.any(candidates.map(async (url, index) => {
+      const picture = await pictureSample(url, controllers[index].signal);
+      const bytes = typeof picture === 'string' ? picture : picture?.b64;
+      if (!bytes) throw new Error('商品主图为空');
+      return 'data:image/jpeg;base64,' + bytes;
+    }));
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
+    controllers.forEach(controller => controller.abort());
   }
 }
 
@@ -330,7 +334,7 @@ async function sendVerdictNotice(productUrl, result, verdict, message) {
   const imageUrl = await notificationImage(result.scan);
   const options = {
     type: imageUrl ? 'image' : 'basic',
-    iconUrl: chrome.runtime.getURL('notice-' + color + '.png'),
+    iconUrl: imageUrl || chrome.runtime.getURL('notice-' + color + '.png'),
     ...(imageUrl ? { imageUrl } : {}),
     title: dot + ' ' + verdict.summary,
     message,
@@ -345,7 +349,7 @@ async function sendVerdictNotice(productUrl, result, verdict, message) {
   options.buttons = [{ title: '确认收到' }];
   await updateReviewNotice(async () => {
     const existing = await chrome.storage.local.get(id);
-    if (existing[id]) return;
+    if (existing[id] && (existing[id].imageUrl || !options.imageUrl)) return;
     await chrome.storage.local.set({ [id]: options });
     await chrome.notifications.create(id, options);
   });
@@ -491,7 +495,7 @@ async function scanTab(tabId) {
 }
 
 const running = new Map();
-const RESULT_VERSION = 8;
+const RESULT_VERSION = 9;
 
 async function ensureResult(tabId, productUrl, force) {
   const config = await cfg();
@@ -522,19 +526,13 @@ async function processProduct(tabId, productUrl, force, config) {
     const skuVerdict = await skuVerdictFor(data.skuCandidates);
     data.skuVerdict = skuVerdict;
     result = { scan: data, sig, skuVerdict, matches: [], sameVerdict: null, error: '' };
-    if (skuVerdict?.duplicate) {
-      result.galleryStatus = 'SKU 精确命中，已跳过图片比对';
+    const same = await sameCheck(data);
+    result.sameVerdict = same;
+    result.matches = applyReviewedMatch(data, same.matches || []);
+    if (!same.available || same.imageError) {
+      result.error = same.imageError || ('本机图库不可用：' + same.error);
     } else {
-      const same = await sameCheck(data);
-      result.sameVerdict = same;
-      result.matches = applyReviewedMatch(data, same.matches || []);
-      if (same.stage1?.duplicate) {
-        result.galleryStatus = '本机 SKU 已收录，已跳过图片比对';
-      } else if (!same.available || same.imageError) {
-        result.error = same.imageError || ('本机图库不可用：' + same.error);
-      } else {
-        result.galleryStatus = '已比对 ' + same.checked + ' 张网页图 / ' + same.librarySize + ' 张本机底图';
-      }
+      result.galleryStatus = '已比对 ' + same.checked + '/' + (same.sampled || same.checked) + ' 张网页图 · 本机底图 ' + same.librarySize + ' 张';
     }
   } catch (error) {
     result = { scan: data || null, matches: [], error: '扫描失败：' + String(error.message || error) };

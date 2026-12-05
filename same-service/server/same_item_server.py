@@ -47,6 +47,7 @@ DUP_THRESHOLD = 8     # 汉明距离 <= 8/64 判为同一产品
 WEAK_THRESHOLD = 14   # 8 < d <= 14 提示复核，不算重复
 
 _lock = threading.Lock()
+_item_save_lock = threading.Lock()
 _hash_cache = {}   # rep图片URL -> dhash，避免每次开页都重下同一张图（实测单图 ~3.6s）
 _items = []       # list[dict]
 _hashes = []      # list[(itemId, hexhash)]
@@ -100,21 +101,27 @@ def load():
                     it = json.loads(line)
                 except Exception:
                     continue
-                _items.append(it)
-                for h in it.get("hashes", []):
-                    if h:
-                        _hashes.append((it.get("itemId", ""), h))
+                register_item(it)
     os.makedirs(IMGDIR, exist_ok=True)
+
+
+def register_item(it):
+    item_id = it.get("itemId", "")
+    for index, previous in enumerate(_items):
+        if previous.get("itemId") == item_id:
+            _items[index] = it
+            _hashes[:] = [(key, value) for key, value in _hashes if key != item_id]
+            break
+    else:
+        _items.append(it)
+    _hashes.extend((item_id, value) for value in it.get("hashes", []) if value)
 
 
 def append_item(it):
     with _lock:
-        _items.append(it)
-        for h in it.get("hashes", []):
-            if h:
-                _hashes.append((it.get("itemId", ""), h))
         with open(ITEMS, "a", encoding="utf-8") as f:
             f.write(json.dumps(it, ensure_ascii=False) + "\n")
+        register_item(it)
 
 
 def find_by_id(item_id):
@@ -230,12 +237,20 @@ def do_check(payload):
 
 
 def do_item(payload):
+    with _item_save_lock:
+        return save_item(payload)
+
+
+def save_item(payload):
     item_id = (payload.get("itemId") or "").strip()
     if not item_id:
         raise ValueError("缺少 itemId")
     exist = find_by_id(item_id)
-    if exist:
+    supplement = payload.get("supplement") is True
+    if exist and not supplement:
         return {"itemId": item_id, "skipped": True, "reason": "sku_exists"}
+    if supplement and not re.fullmatch(r"MLM(?:U)?[0-9]+", item_id, re.I):
+        raise ValueError("无效的美客多商品编号")
 
     outdir = os.path.join(IMGDIR, item_id)
     os.makedirs(outdir, exist_ok=True)
@@ -254,6 +269,12 @@ def do_item(payload):
     # 并发下载，避免 5 张图串行等待把面板卡在"收录中…"
     def _dl(ku):
         try:
+            if supplement:
+                if not is_market_image(ku[1]):
+                    return None
+                request = urllib.request.Request(ku[1], headers={"User-Agent": UA, "Accept": "image/*"})
+                with urllib.request.build_opener(MarketImageRedirect()).open(request, timeout=4) as response:
+                    return response.read(8 * 1024 * 1024)
             return fetch_image(ku[1], timeout=12)
         except Exception:
             return None
@@ -263,23 +284,28 @@ def do_item(payload):
         with ThreadPoolExecutor(max_workers=6) as ex:
             raws = list(ex.map(_dl, cands))
 
-    saved, hashes = 0, []
+    saved, hashes = 0, list((exist or {}).get("hashes", []))
+    previous_count = (exist or {}).get("images", 0) or 0
+    already_have_images = False
     for (k, _u), raw in zip(cands, raws):
         if not raw:
             continue
-        if saved == 0:
-            try:
-                hv = dhash_hex(raw)
-                hashes.append(hv)
-                _hash_cache[_u] = hv
-            except Exception:
-                pass
+        try:
+            hv = dhash_hex(raw)
+        except (OSError, ValueError):
+            continue
+        if supplement and hv in hashes:
+            already_have_images = True
+            continue
+        if hv not in hashes:
+            hashes.append(hv)
+        _hash_cache[_u] = hv
         ext = ".jpg"
         if raw[:4] == b"\x89PNG":
             ext = ".png"
         elif raw[:4] == b"RIFF":
             ext = ".webp"
-        fn = os.path.join(outdir, "%02d_%s%s" % (saved + 1, re.sub(r"[^\w-]", "_", k)[:40], ext))
+        fn = os.path.join(outdir, "%02d_%s%s" % (previous_count + saved + 1, re.sub(r"[^\w-]", "_", k)[:40], ext))
         with open(fn, "wb") as f:
             f.write(raw)
         saved += 1
@@ -299,6 +325,10 @@ def do_item(payload):
         "ts": int(time.time()),
         "iso": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
+    if supplement and not saved:
+        return {"itemId": item_id, "images": 0, "alreadyHaveImages": already_have_images}
+    if exist:
+        it = {**it, **exist, "images": previous_count + saved, "hashes": hashes}
     append_item(it)
     return {"itemId": item_id, "images": saved, "hashes": len(hashes)}
 
@@ -401,8 +431,6 @@ def compare_gallery(payload):
     item_id = (payload.get("itemId") or "").strip()
     result = do_check({"itemId": item_id})
     result.update({"matches": [], "checked": 0, "librarySize": len(_gallery)})
-    if result["stage1"]["duplicate"]:
-        return result
     if not _gallery and not _hashes:
         result["imageError"] = "本机底图库不可用"
         return result
@@ -462,12 +490,18 @@ def compare_gallery(payload):
     conflicts = {key for key, (status, _) in evidence.items() if status == "conflict"}
     result["contentExcluded"] = len(conflicts)
     candidates = []
+    own_hashes = [int(raw_hash, 16) for iid, raw_hash in _hashes if iid == item_id]
+    result["ownImageMatch"] = any((fingerprint ^ known).bit_count() <= 4
+                                  for fingerprint in fingerprints.values() for known in own_hashes)
+    result["galleryImageMatch"] = False
     result["checked"] = len(fingerprints)
     for query, fingerprint in fingerprints.items():
         for key, entry in _gallery.items():
             if key in conflicts:
                 continue
             distance = (fingerprint ^ entry["hash"]).bit_count()
+            if distance == 0 and evidence[key][0] == "supported":
+                result["galleryImageMatch"] = True
             if distance <= DUP_THRESHOLD:
                 candidates.append((distance, key, {"query": query, "title": entry["title"],
                                     "libraryId": key, "distance": distance, "sub": "图片指纹距离 %d/64" % distance}))
@@ -484,21 +518,20 @@ def compare_gallery(payload):
     if visual_samples and _visual_gallery is not None:
         excluded = conflicts | {key for key, entry in _gallery.items()
                     if format(entry["hash"], "016x") in negated_hashes}
-        if not any(match.get("confirmed") for _, _, match in candidates):
-            try:
-                stricter = {key for key, (status, _) in evidence.items() if query_facts[0] and status == "unknown"}
-                for query, key, score in _visual_gallery.candidates(visual_samples, excluded, stricter=stricter):
-                    entry = _gallery[key]
-                    _, content_note = evidence[key]
-                    candidates.append((9 + (1 - score), key, {
-                        "query": query, "title": entry["title"], "libraryId": key,
-                        "distance": 9 + (1 - score), "hash": format(entry["hash"], "016x"),
-                        "confirmed": False, "visualScore": round(score, 3),
-                        "sub": content_note + " · 视觉相似，待人工核对"
-                    }))
-            except (OSError, ValueError, RuntimeError) as error:
-                print("Gallery visual query failed: %s" % error)
-                result["imageError"] = "视觉检索未完成"
+        try:
+            stricter = {key for key, (status, _) in evidence.items() if query_facts[0] and status == "unknown"}
+            for query, key, score in _visual_gallery.candidates(visual_samples, excluded, stricter=stricter):
+                entry = _gallery[key]
+                _, content_note = evidence[key]
+                candidates.append((9 + (1 - score), key, {
+                    "query": query, "title": entry["title"], "libraryId": key,
+                    "distance": 9 + (1 - score), "hash": format(entry["hash"], "016x"),
+                    "confirmed": False, "visualScore": round(score, 3),
+                    "sub": content_note + " · 视觉相似，待人工核对"
+                }))
+        except (OSError, ValueError, RuntimeError) as error:
+            print("Gallery visual query failed: %s" % error)
+            result["imageError"] = "视觉检索未完成"
     elif visual_samples and not candidates and _visual_gallery is None:
         result["imageError"] = "视觉模型不可用，本轮仅检查图片指纹"
     seen = set()

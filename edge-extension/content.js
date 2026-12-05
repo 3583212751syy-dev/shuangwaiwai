@@ -485,6 +485,9 @@
     const summary = v?.setVerdict?.summary || '识别比对中…';
 
     const finished = v?.state === 'done';
+    const supplement = Boolean(finished && dup && !v.error && v.sameVerdict?.checked > 0 &&
+      !v.sameVerdict.ownImageMatch && !v.sameVerdict.galleryImageMatch && !v.sameVerdict.stage2?.confirmed &&
+      !(v.matches || []).some(match => match.confirmed && !match.rejected));
     const progressLabel = finished ? (v.error ? '已结束' : '完成') : '识别中';
     const progress = '<div class="prog"><span>处理进程</span><span class="bar"><i style="width:' +
       (finished ? '100' : '30') + '%"></i></span><span>' + progressLabel + '</span></div>';
@@ -532,8 +535,8 @@
           (pairRows ? '<div class="sec"><span class="k">底图库候选（网页图 ↔ 图库图）</span></div>' + pairRows : '')
           : '') +
         '<div class="acts">' +
-          '<button class="btn primary" data-act="save"' + (state.saved || dup ? ' disabled' : '') + '>' +
-            (state.saved ? '已收录' : (dup ? '重复·不收录' : '确认收录')) + '</button>' +
+          '<button class="btn primary" data-act="save"' + (supplement ? ' data-supplement="1"' : '') + (state.saved || (dup && !supplement) ? ' disabled' : '') + '>' +
+            (state.saved ? '已收录' : (supplement ? '收录商品图到图库' : dup ? 'SKU 已收录' : '确认收录')) + '</button>' +
           '<button class="btn" data-act="recheck">重判</button>' +
           '<button class="btn" data-act="diff"' + (same2 ? '' : ' disabled') + '>不是同一款</button>' +
         '</div>' +
@@ -555,7 +558,7 @@
     });
   }
 
-  async function saveItem() {
+  async function saveItem(supplement) {
     const s = state.scan;
     if (!s || state.saved) return;
     state.msg = '收录中…'; renderPanel();
@@ -563,10 +566,16 @@
       const r = await sameApi('WB_SAME_SAVE', {
         itemId: s.itemId, title: s.name, url: s.url, price: s.price,
         seller: s.seller, shippingKind: s.shippingKind, pageType: s.pageType,
-        repImage: state.rep || s.rep,
+        supplement, repImage: state.rep || s.rep,
         images: (s.images || []).slice(0, 5).map(u => ({ url: u }))
       });
+      if (supplement && !r?.images && !r?.alreadyHaveImages) throw new Error('没有成功保存商品图片');
       state.saved = true;
+      if (supplement && r?.alreadyHaveImages) {
+        state.msg = '该商品图片已在本机图库';
+        renderPanel();
+        return;
+      }
       state.msg = '已收录：' + (r?.itemId || s.itemId || '') + (r?.images ? ' · 存图 ' + r.images + ' 张' : '');
     } catch (e) {
       state.msg = '收录失败：' + (e?.message || '本机服务未连（python server/same_item_server.py）');
@@ -629,7 +638,7 @@
       const h = document.getElementById(HOST_ID);
       h?.remove();
     }
-    else if (act === 'save') saveItem();
+    else if (act === 'save') saveItem(b.getAttribute('data-supplement') === '1');
     else if (act === 'recheck') recheck();
     else if (act === 'diff') markDiff();
   }
