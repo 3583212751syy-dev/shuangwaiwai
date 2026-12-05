@@ -14,20 +14,21 @@ from PIL import Image
 REVIEW_SCHEMA = {
     "type": "object",
     "properties": {
-        "item_a": {"type": "string"},
-        "item_b": {"type": "string"},
-        "feature": {"type": "string"},
         "verdict": {"type": "string", "enum": ["same", "different", "uncertain"]},
+        "item_a": {"type": "string", "minLength": 3, "maxLength": 64},
+        "item_b": {"type": "string", "minLength": 3, "maxLength": 64},
+        "feature": {"type": "string", "minLength": 3, "maxLength": 100},
     },
-    "required": ["item_a", "item_b", "feature", "verdict"],
+    "required": ["verdict", "item_a", "item_b", "feature"],
     "additionalProperties": False,
 }
 INSTRUCTION = (
-    "Compare the exact products in both images. Ignore boxes, backgrounds, and props. "
-    "Identify each physical product and compare its shape, material, and mounting interface. "
-    "A different viewpoint or collage alone is not a product difference. Use different for "
-    "incompatible construction, same for identifiable matching construction, and uncertain "
-    "if the evidence is insufficient. State the most discriminating visible feature."
+    "Compare ONE unit of the physical product in photo A with ONE unit in photo B. "
+    "Ignore the number of copies shown, packaging, graphics, props, and camera angle. "
+    "Check actual geometry, transparent versus opaque body, and visible connectors. "
+    "Do not infer a part that is hidden. Decide same, different, or uncertain. "
+    "Use short product names and give one concrete comparison of BOTH units. "
+    "Never use generic reasons such as different shapes without naming the visible shape."
 )
 
 
@@ -41,7 +42,7 @@ def photo(path):
     return {"type": "image_url", "image_url": {"url": url}}
 
 
-def assess(port, model, path_a, path_b, timeout):
+def assess(port, model, path_a, path_b, timeout, api_key=None):
     content = [
         {"type": "text", "text": "Photo A:"},
         photo(path_a),
@@ -53,11 +54,13 @@ def assess(port, model, path_a, path_b, timeout):
         "model": model,
         "messages": [{"role": "user", "content": content}],
         "temperature": 0,
-        "max_tokens": 128,
+        "max_tokens": 144,
         "response_format": {"type": "json_schema", "schema": REVIEW_SCHEMA},
     }
-    request = Request(f"http://127.0.0.1:{port}/v1/chat/completions", json.dumps(payload).encode(),
-                      {"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = "Bearer " + api_key
+    request = Request(f"http://127.0.0.1:{port}/v1/chat/completions", json.dumps(payload).encode(), headers)
     with urlopen(request, timeout=timeout) as response:
         message = json.load(response)["choices"][0]["message"]["content"]
     if not isinstance(message, str):
@@ -75,7 +78,9 @@ def main():
     parser.add_argument("--port", type=int, default=8818)
     parser.add_argument("--model", default="qwen3-vl-2b")
     parser.add_argument("--timeout", type=float, default=90)
+    parser.add_argument("--api-key-file", type=Path, help="Local file containing one server key")
     args = parser.parse_args()
+    api_key = args.api_key_file.read_text(encoding="utf-8").strip() if args.api_key_file else None
     cases = json.loads(args.fixtures.read_text(encoding="utf-8-sig"))
     if not isinstance(cases, list) or {case.get("expected") for case in cases} != {"same", "different"}:
         parser.error("Fixtures must include both confirmed same and different product pairs")
@@ -84,7 +89,7 @@ def main():
         started = monotonic()
         try:
             review = assess(args.port, args.model, args.fixtures.parent / case["a"],
-                            args.fixtures.parent / case["b"], args.timeout)
+                            args.fixtures.parent / case["b"], args.timeout, api_key)
         except (OSError, ValueError, KeyError, IndexError) as error:
             review = {"error": str(error)}
         usable = all(isinstance(review.get(field), str) and review[field].strip()
