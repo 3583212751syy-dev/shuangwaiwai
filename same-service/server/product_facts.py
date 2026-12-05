@@ -12,6 +12,8 @@ PRODUCT_TYPES = {
     "手机夹": r"\b(?:soportes? (?:de|para) (?:telefonos?|celulares?|moviles?)|phone (?:clamps?|mounts?|holders?)|smartphone (?:clamps?|mounts?|holders?))\b|手机夹|手机支架",
     "三脚架": r"\b(?:tripodes?|tripods?)\b|三脚架|三角架",
     "随身酒壶": r"\b(?:petacas?|matraz|hip flask|liquor bottle)\b|随身酒壶|便携酒壶|扁酒壶",
+    "玻璃桌防撞吸盘": r"\b(?:ventosas?(?: de| para)? (?:mesa|tablero)(?: de| para)? vidrio|glass table suction cups?)\b|玻璃桌.{0,8}吸盘|桌面防撞吸盘",
+    "金属吸盘支架": r"\b(?:metal suction mounts?|metal suction cup holders?)\b|金属吸盘",
     "吸盘支架": r"\b(?:ventosas?|suction cup|suction mount)\b|吸盘",
     "切割打磨片": r"\b(?:discos? de corte|cutting discs?|cut-off wheels?|grinding discs?)\b|切割片|打磨片",
     "垫圈": r"\b(?:arandelas?|rondanas?|flat washers?)\b|垫圈|垫片",
@@ -41,7 +43,7 @@ def facts(title, details=()):
     text = " ".join([name, *(normalized(line) for line in details)])
     types = [(hit.start(), label) for label, pattern in PRODUCT_TYPES.items()
              if (hit := re.search(pattern, name))]
-    product_type = {min(types)[1]} if types else set()
+    product_type = {min(types, key=lambda hit: hit[0])[1]} if types else set()
     uses = {label for label, pattern in PURPOSES.items() if re.search(pattern, text)}
     metrics = {}
     for number, unit in MEASURES.findall(text):
@@ -55,13 +57,16 @@ def facts(title, details=()):
 def compare_facts(query, reference):
     query_types, query_uses, query_metrics = query
     library_types, library_uses, library_metrics = reference
-    if query_types and library_types and query_types.isdisjoint(library_types):
+    suction_types = {"吸盘支架", "玻璃桌防撞吸盘", "金属吸盘支架"}
+    broad_suction_overlap = ("吸盘支架" in query_types | library_types
+                             and bool(query_types & suction_types and library_types & suction_types))
+    if query_types and library_types and query_types.isdisjoint(library_types) and not broad_suction_overlap:
         return "conflict", "产品类型不同"
     if query_uses and library_uses and query_uses.isdisjoint(library_uses):
         return "conflict", "用途不同"
     notes = []
-    if query_types & library_types:
-        notes.append("类型一致")
+    if query_types & library_types and not broad_suction_overlap:
+        notes.append("已识别品类相符")
     if query_uses & library_uses:
         notes.append("用途一致")
     for field in sorted(query_metrics.keys() & library_metrics.keys()):

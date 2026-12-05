@@ -229,6 +229,14 @@ check(visual.candidates(samples, set())[0][1] == "workbook-row",
 check(visual.candidates(samples, set(), stricter={"workbook-row"})[0][1] == "labeled-match",
       "An unknown visual near-match does not displace a text-supported result")
 
+glass_cup = srv.facts("16pcs Ventosa Mesa Para Vidrio De Anticolision Con Tornillos")
+check(srv.compare_facts(glass_cup, srv.facts("金属吸盘/吸盘支架"))[0] == "conflict",
+      "Threaded glass-table suction cup and metal suction mount are different product types")
+check(srv.compare_facts(glass_cup, srv.facts("Glass table suction cups with screws"))[0] == "supported",
+      "Matching glass-table suction cups retain cross-language support")
+check(srv.compare_facts(glass_cup, srv.facts("Ventosa"))[0] == "unknown",
+      "A generic suction-cup label is insufficient to support an item match")
+
 shutil.rmtree(tmp, ignore_errors=True)
 print("去重服务测试：%d 通过 / %d 失败" % (ok, bad))
 sys.exit(1 if bad else 0)
