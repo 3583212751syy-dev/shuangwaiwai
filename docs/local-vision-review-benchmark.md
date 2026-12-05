@@ -9,3 +9,9 @@
 - 两个模型均未通过验收，现用服务没有引入它们。后续候选是官方 Qwen3-VL-4B-Instruct。停止 2B 以后，当前主机空闲内存约 2.74 GiB。
 
 本地复测入口为 same-service/tests/bench_vision_review.py。输入 JSON 清单字段 name、a、b、expected，包含已知同款与不同款。脚本校验输出字段和判定标签，具体视觉证据需对照原图核实。测试服务监听本机地址，可用 --api-key-file 读取本地认证密钥。
+
+## Qwen3-VL 4B 本机安装与复测
+
+官方 Qwen3-VL-4B-Instruct-GGUF 的 Q4_K_M 主权重和 Q8_0 视觉权重已按 SHA-256 校验。以 llama.cpp b13004 运行，使用 3 个 CPU 线程。安装目录为 D:\ai-tools\ml-same-item\vision-review\qwen3-vl-4b，通过 same-service/start_vision_review.ps1 启动，只监听 127.0.0.1:8818，使用本机密钥。模型和密钥不提交。
+
+同一份五组真实样本全部判对，包括透明吸盘对金属支架、同款吸盘的摆拍与规格图、同款彩色切割片、切割片对吉他弦钮套件、酒壶对金属支架。每组约 29–38 秒。模型在吸盘组辨认出透明本体和螺杆，在部分组的解释仍不够完整。这次验证的是独立本机模型，尚未改变 Edge 插件的快速排重流程。
