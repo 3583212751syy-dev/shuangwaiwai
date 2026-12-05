@@ -161,6 +161,10 @@ def fetch_image(url, timeout=20):
     return data
 
 
+# Manually verified closed-box buyer photos for the pressure-switch listing.
+PACKAGING_ASSETS = {"950663-MLA104156426835_012026", "748115-MLA104154981065_012026"}
+
+
 def asset_key(url):
     u = url or ""
     # 与 ext/lib.js 保持同一口径：620101-CBT120698361735_112026（不含 -R/-F/-O 尺寸尾缀）
@@ -269,7 +273,7 @@ def save_item(payload):
                 digests.add(hashlib.sha256(previous.read_bytes()).hexdigest())
     cands = []
     seen = set()
-    skipped, failed = 0, 0
+    skipped, failed, packaging_skipped = 0, 0, 0
     for entry in entries:
         u = entry.get("url") if isinstance(entry, dict) else None
         if not isinstance(u, str) or not u:
@@ -277,6 +281,9 @@ def save_item(payload):
                 failed += 1
             continue
         k = asset_key(u)
+        if gallery_batch and k in PACKAGING_ASSETS:
+            packaging_skipped += 1
+            continue
         if k in seen or (gallery_batch and k in assets):
             skipped += 1
             continue
@@ -301,6 +308,24 @@ def save_item(payload):
         with ThreadPoolExecutor(max_workers=6) as ex:
             raws = list(ex.map(_dl, cands))
 
+    classified_packaging = 0
+    if gallery_batch and _visual_gallery is None:
+        raise ValueError("包装筛查模型不可用，商品图未保存")
+    if gallery_batch:
+        valid = []
+        for index, raw in enumerate(raws):
+            if raw:
+                try:
+                    dhash_hex(raw)
+                    valid.append(index)
+                except (OSError, ValueError):
+                    raws[index] = None
+        if valid:
+            vectors = _visual_gallery.embed([raws[index] for index in valid])
+            for index, packaging in zip(valid, _visual_gallery.packaging_mask(vectors)):
+                if packaging:
+                    raws[index] = None
+                    classified_packaging += 1
     saved, hashes = 0, list((exist or {}).get("hashes", []))
     previous_count = (exist or {}).get("images", 0) or 0
     already_have_images = False
@@ -352,7 +377,8 @@ def save_item(payload):
         "iso": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
     if gallery_batch:
-        result = {"itemId": item_id, "images": saved, "skippedImages": skipped, "failedImages": failed}
+        result = {"itemId": item_id, "images": saved, "skippedImages": skipped, "failedImages": failed - classified_packaging,
+                  "packagingImages": packaging_skipped + classified_packaging}
         if saved:
             it = {**it, **(exist or {}), "images": previous_count + saved, "hashes": hashes,
                   "imageAssets": assets, "imageDigests": sorted(digests)}
@@ -464,6 +490,9 @@ def compare_gallery(payload):
     item_id = (payload.get("itemId") or "").strip()
     result = do_check({"itemId": item_id})
     result.update({"matches": [], "checked": 0, "librarySize": len(_gallery)})
+    if payload.get("productOnly") is True and _visual_gallery is None:
+        result["imageError"] = "包装筛查模型不可用"
+        return result
     if not _gallery and not _hashes:
         result["imageError"] = "本机底图库不可用"
         return result
@@ -513,6 +542,32 @@ def compare_gallery(payload):
     recorded = [(iid, raw_hash, int(raw_hash, 16)) for iid, raw_hash in _hashes
                 if iid != item_id and (iid, raw_hash) not in negatives]
     negated_hashes = {p.get("hash") for p in neg_pairs() if p.get("a") == item_id}
+    picture_count = len(fingerprints)
+    packaging_skipped = 0
+    vectors = None
+    known_packaging = {url for url in fingerprints if asset_key(url) in PACKAGING_ASSETS}
+    for url in known_packaging:
+        fingerprints.pop(url)
+        visual_samples.pop(url, None)
+    packaging_skipped += len(known_packaging)
+    if visual_samples and _visual_gallery is not None:
+        try:
+            embedded = _visual_gallery.embed(visual_samples.values())
+            packaging = _visual_gallery.packaging_mask(embedded)
+            for url, is_packaging in zip(list(visual_samples), packaging):
+                if is_packaging:
+                    visual_samples.pop(url)
+                    fingerprints.pop(url)
+                    packaging_skipped += 1
+            vectors = embedded[~packaging]
+        except (OSError, ValueError, RuntimeError) as error:
+            print("Packaging check failed: %s" % error)
+            result["imageError"] = "包装筛查未完成"
+            return result
+    result["packagingSkipped"] = packaging_skipped
+    if picture_count and not fingerprints:
+        result["imageError"] = "网页只有包装图，没有可比对的产品图"
+        return result
     profile = payload.get("product") if isinstance(payload.get("product"), dict) else {}
     details = profile.get("specifications")
     if not isinstance(details, list):
@@ -521,7 +576,9 @@ def compare_gallery(payload):
                         [str(profile.get("description") or "")[:1200], *[str(line)[:240] for line in details[:30]]])
     evidence = {key: compare_facts(query_facts, facts(entry["title"])) for key, entry in _gallery.items()}
     conflicts = {key for key, (status, _) in evidence.items() if status == "conflict"}
-    result["contentExcluded"] = len(conflicts)
+    if _visual_gallery is not None:
+        conflicts |= _visual_gallery.packaging_keys
+    result["contentExcluded"] = sum(status == "conflict" for status, _ in evidence.values())
     candidates = []
     own_hashes = [int(raw_hash, 16) for iid, raw_hash in _hashes if iid == item_id]
     result["ownImageMatch"] = any((fingerprint ^ known).bit_count() <= 4
@@ -553,7 +610,7 @@ def compare_gallery(payload):
                     if format(entry["hash"], "016x") in negated_hashes}
         try:
             stricter = {key for key, (status, _) in evidence.items() if status == "unknown"}
-            for query, key, score in _visual_gallery.candidates(visual_samples, excluded, stricter=stricter):
+            for query, key, score in _visual_gallery.candidates(visual_samples, excluded, stricter=stricter, vectors=vectors):
                 entry = _gallery[key]
                 _, content_note = evidence[key]
                 candidates.append((9 + (1 - score), key, {

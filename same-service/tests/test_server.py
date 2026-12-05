@@ -159,6 +159,26 @@ check(new_view["ownImageMatch"], "Supplemented image remains searchable after re
 missing = srv.compare_gallery({"itemId": "MLM100000007", "compareImages": ["https://example.com/a"]})
 check(bool(missing.get("imageError")), "无法使用的图片必须报告未完成")
 
+class PackagingFixture:
+    packaging_keys = set()
+
+    def embed(self, raws):
+        return list(raws)
+
+    def packaging_mask(self, vectors):
+        return [raw == packaged_fixture for raw in vectors]
+
+
+packaged_fixture = png(20)
+srv._visual_gallery = PackagingFixture()
+with patch.object(srv.urllib.request, "build_opener") as opener:
+    opener.return_value.open.return_value = io.BytesIO(packaged_fixture)
+    omitted = srv.do_item({"galleryBatch": True, "itemId": "MLM100000008",
+                           "images": [{"url": url, "kind": "review"}]})
+check(omitted["images"] == 0 and omitted["packagingImages"] == 1
+      and omitted["failedImages"] == 0 and not srv.find_by_id("MLM100000008"),
+      "Packaging photo is skipped without creating a gallery record")
+
 # One click sends each kind, and a retry only adds pictures missing from the first batch.
 photo_urls = {kind: "https://http2.mlstatic.com/" + kind + ".png"
               for kind in ("main", "angle", "review")}

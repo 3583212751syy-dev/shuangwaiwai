@@ -29,7 +29,7 @@ function sigOf(d) {
  * 「送检 / 面板计数 / 回包映射」，彻底根治 codex P1-3（介绍图收集了却不送检）。 */
 function uniqueImages(d) {
   const all = [], seen = new Set();
-  for (const u of [...(d.images || []), ...(d.descImages || []), ...(d.reviewImages || [])]) {
+  for (const u of [...(d.images || []), ...(d.reviewImages || [])]) {
     if (!u || seen.has(u)) continue;
     seen.add(u); all.push(u);
   }
@@ -206,13 +206,14 @@ async function sameCheck(data) {
     for (let offset = 0; offset < Math.max(1, requested.length); offset += 12) {
       const images = requested.slice(offset, offset + 12);
       const batchSamples = Object.fromEntries(images.filter(url => samples[url]).map(url => [url, samples[url]]));
-      batches.push(sameService('/api/compare', { itemId, compareImages: images, samples: batchSamples, product }));
+      batches.push(sameService('/api/compare', { itemId, compareImages: images, samples: batchSamples, product, productOnly: true }));
     }
     const settled = await Promise.allSettled(batches);
     const comparisons = settled.filter(batch => batch.status === 'fulfilled').map(batch => batch.value);
     if (!comparisons.length) throw settled[0].reason;
     const newlyRecorded = comparisons.find(batch => batch.stage1?.duplicate);
     const checked = comparisons.reduce((count, batch) => count + batch.checked, 0);
+    const packagingSkipped = comparisons.reduce((count, batch) => count + (batch.packagingSkipped || 0), 0);
     const librarySize = Math.max(...comparisons.map(batch => batch.librarySize));
     const stage2 = comparisons.map(batch => batch.stage2).filter(hit => hit?.duplicate)
       .sort((a, b) => a.distance - b.distance)[0];
@@ -221,7 +222,7 @@ async function sameCheck(data) {
       .sort((a, b) => a.distance - b.distance).slice(0, 5);
     const imageError = !checked ? comparisons[0].imageError :
       checked < compareImages.length ? '已比对 ' + checked + '/' + compareImages.length + ' 张网页图，本轮已结束' : '';
-    return { available: true, stage1: newlyRecorded?.stage1 || sku.stage1, ownImageMatch: comparisons.some(batch => batch.ownImageMatch), galleryImageMatch: comparisons.some(batch => batch.galleryImageMatch), checked, librarySize, stage2, matches, imageError };
+    return { available: true, stage1: newlyRecorded?.stage1 || sku.stage1, ownImageMatch: comparisons.some(batch => batch.ownImageMatch), galleryImageMatch: comparisons.some(batch => batch.galleryImageMatch), packagingSkipped, checked, librarySize, stage2, matches, imageError };
   } catch (e) {
     return { available: false, error: String(e?.message || e), stage1: { duplicate: false }, stage2: { duplicate: false } };
   }
@@ -495,7 +496,7 @@ async function scanTab(tabId) {
 }
 
 const running = new Map();
-const RESULT_VERSION = 11;
+const RESULT_VERSION = 12;
 
 async function ensureResult(tabId, productUrl, force) {
   const config = await cfg();
@@ -532,7 +533,8 @@ async function processProduct(tabId, productUrl, force, config) {
     if (!same.available || same.imageError) {
       result.error = same.imageError || ('本机图库不可用：' + same.error);
     } else {
-      result.galleryStatus = '已比对 ' + same.checked + '/' + (same.sampled || same.checked) + ' 张网页图 · 本机底图 ' + same.librarySize + ' 张';
+      result.galleryStatus = '已比对 ' + same.checked + '/' + Math.max(same.checked, (same.sampled || same.checked) - (same.packagingSkipped || 0)) + ' 张网页图 · 本机底图 ' + same.librarySize + ' 张' +
+        (same.packagingSkipped ? ' · 已跳过 ' + same.packagingSkipped + ' 张纯包装图' : '');
     }
   } catch (error) {
     result = { scan: data || null, matches: [], error: '扫描失败：' + String(error.message || error) };

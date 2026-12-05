@@ -568,7 +568,7 @@
     const images = [...photos.values()];
     if (!images.length) return;
     state.saving = true;
-    let saved = 0, skipped = 0, failed = 0;
+    let saved = 0, skipped = 0, failed = 0, packaging = 0;
     try {
       for (let i = 0; i < images.length; i += 6) {
         const batch = images.slice(i, i + 6);
@@ -582,6 +582,7 @@
           });
           saved += result.images || 0;
           skipped += result.skippedImages || 0;
+          packaging += result.packagingImages || 0;
           failed += result.failedImages ?? batch.length;
         } catch {
           failed += batch.length;
@@ -589,6 +590,7 @@
       }
       state.saved = failed === 0;
       state.msg = '新增 ' + saved + ' 张 · 已有 ' + skipped + ' 张' +
+        (packaging ? ' · 已跳过 ' + packaging + ' 张纯包装图' : '') +
         (failed ? ' · ' + failed + ' 张保存失败，可再次点击重试' : ' · 已保存到底图库');
     } finally {
       state.saving = false;
