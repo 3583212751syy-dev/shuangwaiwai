@@ -85,7 +85,7 @@ ok('content.js 提取商品页字段', () => {
     },
     querySelectorAll: sel => {
       if (sel.includes('ld+json')) return [{ textContent: '{"@type":"Product","name":"Interruptor Inalámbrico 433mhz","sku":"MLM3137701327","image":["https://http2.mlstatic.com/D_NQ_NP_2.jpg"],"offers":{"price":"179.00"}}' }];
-      if (sel === 'li') return [{ textContent: 'Cantidad de controles remotos: 1' }, { textContent: 'Potencia máxima de carga de 110W' }];
+      if (sel === '.ui-pdp-container__row--highlights li') return [{ textContent: 'Cantidad de controles remotos: 1' }, { textContent: 'Potencia máxima de carga de 110W' }];
       return [];
     },
     body: { innerText: '商品ID:MLM2850659521(MLM66631409)' }

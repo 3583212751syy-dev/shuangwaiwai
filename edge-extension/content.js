@@ -272,7 +272,9 @@
       '[class*="product-info"] li', '[class*="item-prop"] li',
       '#productDetails li', '#productDetails tr', '#detail-bullets li',
       'ul.a-unordered-list li', '[class*="attribute"] li',
-      '[itemprop="description"] li', 'section li', 'article li'
+      '[itemprop="description"] li', '.ui-pdp-description__content li',
+      '.ui-pdp-highlighted-specs__key-value', '#highlighted_specs_attrs tr',
+      '.ui-pdp-container__row--highlights li'
     ];
     for (const sel of selectors) {
       for (const el of document.querySelectorAll(sel)) push(text(el));
