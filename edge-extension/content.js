@@ -499,7 +499,7 @@
       `<div class="pair">` +
       `<div class="pcell"><div class="mini">${esc(x.kind || '网页图')}${x.confirmed ? ' · 已确认' : ' · 候选'}</div>` +
       (x.query ? `<img src="${esc(x.query)}" referrerpolicy="no-referrer">` : '') + `</div>` +
-      `<div class="pcell"><div class="mini">图库 · ${esc(x.title || '候选')}</div>` +
+      `<div class="pcell"><div class="mini">图库 · ${esc(x.title || '候选')}${x.visualScore != null ? ' · CLIP 相似度 ' + esc(x.visualScore.toFixed(3)) : x.distance != null ? ' · 指纹距离 ' + esc(String(x.distance)) + '/64' : ''}${x.contentEvidence ? ' · ' + esc(x.contentEvidence) : ''}</div>` +
       (x.src ? `<img src="${esc(x.src)}" referrerpolicy="no-referrer">` : '') + `</div>` +
       `</div>`).join('');
 

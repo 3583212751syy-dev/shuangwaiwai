@@ -552,7 +552,7 @@ def compare_gallery(payload):
         excluded = conflicts | {key for key, entry in _gallery.items()
                     if format(entry["hash"], "016x") in negated_hashes}
         try:
-            stricter = {key for key, (status, _) in evidence.items() if query_facts[0] and status == "unknown"}
+            stricter = {key for key, (status, _) in evidence.items() if status == "unknown"}
             for query, key, score in _visual_gallery.candidates(visual_samples, excluded, stricter=stricter):
                 entry = _gallery[key]
                 _, content_note = evidence[key]

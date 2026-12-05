@@ -57,7 +57,7 @@ class VisualGallery:
         hits = []
         for url, scores in zip(queries, vectors @ self.vectors.T):
             order = [i for i in np.argsort(scores)[::-1] if self.keys[i] not in excluded
-                     and (self.keys[i] not in stricter or scores[i] >= 0.80)]
+                     and (self.keys[i] not in stricter or scores[i] >= 0.90)]
             if not order:
                 continue
             best = order[0]

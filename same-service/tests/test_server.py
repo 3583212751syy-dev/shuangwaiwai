@@ -185,6 +185,30 @@ check(repeated["skippedImages"] == 3 and saved_product["images"] == 3
       and {entry["kind"] for entry in saved_product["imageAssets"].values()} == set(photo_urls),
       "All three photo kinds and fingerprints survive restart without duplicate copies")
 
+phone = srv.facts("Soporte de telefono con zapata para camaras y tripodes")
+tripod = srv.facts("Tripode de mesa para camara")
+check(srv.compare_facts(phone, tripod)[0] == "conflict",
+      "A compatible tripod in the title does not make a phone clamp a tripod")
+check(srv.compare_facts(phone, srv.facts("Phone clamp with cold shoe"))[0] == "supported",
+      "Phone clamp type agrees across Spanish and English")
+
+# Simulate a visually close unnamed workbook photo and a less similar, labeled model.
+visual = srv.VisualGallery.__new__(srv.VisualGallery)
+visual.keys = ("workbook-row", "labeled-match", "unrelated")
+visual.groups = visual.keys
+visual.vectors = np.array([[.855, (.999999 - .855**2)**.5],
+                           [.714, (.999999 - .714**2)**.5], [.6, .8]])
+visual.pixels = lambda raw: [1, 0]
+class Model:
+    def run(self, outputs, inputs):
+        return [np.array([[1., 0.]])]
+visual.model = Model()
+samples = {"fixture": b"image"}
+check(visual.candidates(samples, set())[0][1] == "workbook-row",
+      "The old visual-only ranking would surface the unknown workbook row")
+check(visual.candidates(samples, set(), stricter={"workbook-row"})[0][1] == "labeled-match",
+      "An unknown visual near-match does not displace a text-supported result")
+
 shutil.rmtree(tmp, ignore_errors=True)
 print("去重服务测试：%d 通过 / %d 失败" % (ok, bad))
 sys.exit(1 if bad else 0)

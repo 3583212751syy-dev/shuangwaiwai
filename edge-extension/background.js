@@ -495,7 +495,7 @@ async function scanTab(tabId) {
 }
 
 const running = new Map();
-const RESULT_VERSION = 10;
+const RESULT_VERSION = 11;
 
 async function ensureResult(tabId, productUrl, force) {
   const config = await cfg();

@@ -9,6 +9,8 @@ def normalized(value):
 
 
 PRODUCT_TYPES = {
+    "手机夹": r"\b(?:soportes? (?:de|para) (?:telefonos?|celulares?|moviles?)|phone (?:clamps?|mounts?|holders?)|smartphone (?:clamps?|mounts?|holders?))\b|手机夹|手机支架",
+    "三脚架": r"\b(?:tripodes?|tripods?)\b|三脚架|三角架",
     "随身酒壶": r"\b(?:petacas?|matraz|hip flask|liquor bottle)\b|随身酒壶|便携酒壶|扁酒壶",
     "吸盘支架": r"\b(?:ventosas?|suction cup|suction mount)\b|吸盘",
     "切割打磨片": r"\b(?:discos? de corte|cutting discs?|cut-off wheels?|grinding discs?)\b|切割片|打磨片",
