@@ -79,7 +79,7 @@ let sameCircuit = { until: 0, error: '' };   // 简易熔断：连续失败后�
 async function sameService(path, body) {
   if (path === '/api/compare' && now() < sameCircuit.until) throw new Error('本机服务熔断中：' + sameCircuit.error);
   const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), SAME_TIMEOUT_MS) : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), path === '/api/item' ? 12000 : SAME_TIMEOUT_MS) : null;
   try {
     const r = await fetch(SAME_SERVICE + path, {
       method: body ? 'POST' : 'GET',
@@ -495,7 +495,7 @@ async function scanTab(tabId) {
 }
 
 const running = new Map();
-const RESULT_VERSION = 9;
+const RESULT_VERSION = 10;
 
 async function ensureResult(tabId, productUrl, force) {
   const config = await cfg();

@@ -159,6 +159,32 @@ check(new_view["ownImageMatch"], "Supplemented image remains searchable after re
 missing = srv.compare_gallery({"itemId": "MLM100000007", "compareImages": ["https://example.com/a"]})
 check(bool(missing.get("imageError")), "无法使用的图片必须报告未完成")
 
+# One click sends each kind, and a retry only adds pictures missing from the first batch.
+photo_urls = {kind: "https://http2.mlstatic.com/" + kind + ".png"
+              for kind in ("main", "angle", "review")}
+photo_bytes = {photo_urls["main"]: png(10), photo_urls["angle"]: png(11)}
+batch = {"galleryBatch": True, "itemId": "MLM100000008", "repImage": photo_urls["main"],
+         "images": [{"url": url, "kind": kind} for kind, url in photo_urls.items()]}
+with patch.object(srv.urllib.request, "build_opener") as opener:
+    def download(request, **kwargs):
+        if request.full_url not in photo_bytes:
+            raise OSError("fixture download failed")
+        return io.BytesIO(photo_bytes[request.full_url])
+    opener.return_value.open.side_effect = download
+    partial = srv.do_item(batch)
+    photo_bytes[photo_urls["review"]] = png(12)
+    retried = srv.do_item(batch)
+    srv.load()
+    repeated = srv.do_item(batch)
+check((partial["images"], partial["failedImages"]) == (2, 1), "Partial batch reports the failed photo")
+check((retried["images"], retried["skippedImages"], retried["failedImages"]) == (1, 2, 0),
+      "Retry adds only the missing review photo")
+saved_product = srv.find_by_id(batch["itemId"])
+check(repeated["skippedImages"] == 3 and saved_product["images"] == 3
+      and len(saved_product["hashes"]) == 3
+      and {entry["kind"] for entry in saved_product["imageAssets"].values()} == set(photo_urls),
+      "All three photo kinds and fingerprints survive restart without duplicate copies")
+
 shutil.rmtree(tmp, ignore_errors=True)
 print("去重服务测试：%d 通过 / %d 失败" % (ok, bad))
 sys.exit(1 if bad else 0)

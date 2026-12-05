@@ -15,6 +15,7 @@ ML 同款识别 - 本机服务
 """
 import argparse
 import base64
+import hashlib
 import csv
 import io
 import json
@@ -246,7 +247,8 @@ def save_item(payload):
     if not item_id:
         raise ValueError("缺少 itemId")
     exist = find_by_id(item_id)
-    supplement = payload.get("supplement") is True
+    gallery_batch = payload.get("galleryBatch") is True
+    supplement = gallery_batch or payload.get("supplement") is True
     if exist and not supplement:
         return {"itemId": item_id, "skipped": True, "reason": "sku_exists"}
     if supplement and not re.fullmatch(r"MLM(?:U)?[0-9]+", item_id, re.I):
@@ -255,18 +257,33 @@ def save_item(payload):
     outdir = os.path.join(IMGDIR, item_id)
     os.makedirs(outdir, exist_ok=True)
 
+    pictures = payload.get("images") or []
+    if gallery_batch and (not isinstance(pictures, list) or len(pictures) > 6):
+        raise ValueError("每批最多保存 6 张图片")
+    entries = pictures if gallery_batch else [{"url": payload.get("repImage")}, *pictures]
+    assets = dict((exist or {}).get("imageAssets") or {})
+    digests = set((exist or {}).get("imageDigests") or [])
+    if gallery_batch and exist and not digests:
+        for previous in Path(outdir).iterdir():
+            if previous.is_file():
+                digests.add(hashlib.sha256(previous.read_bytes()).hexdigest())
     cands = []
     seen = set()
-    for u in [payload.get("repImage")] + [x.get("url") for x in (payload.get("images") or [])]:
-        if not u:
+    skipped, failed = 0, 0
+    for entry in entries:
+        u = entry.get("url") if isinstance(entry, dict) else None
+        if not isinstance(u, str) or not u:
+            if gallery_batch:
+                failed += 1
             continue
         k = asset_key(u)
-        if k in seen:
+        if k in seen or (gallery_batch and k in assets):
+            skipped += 1
             continue
         seen.add(k)
-        cands.append((k, u))
+        kind = entry.get("kind")
+        cands.append((k, u, kind if kind in ("main", "angle", "review") else "angle"))
 
-    # 并发下载，避免 5 张图串行等待把面板卡在"收录中…"
     def _dl(ku):
         try:
             if supplement:
@@ -287,14 +304,20 @@ def save_item(payload):
     saved, hashes = 0, list((exist or {}).get("hashes", []))
     previous_count = (exist or {}).get("images", 0) or 0
     already_have_images = False
-    for (k, _u), raw in zip(cands, raws):
+    for (k, _u, kind), raw in zip(cands, raws):
         if not raw:
+            failed += 1
             continue
         try:
             hv = dhash_hex(raw)
         except (OSError, ValueError):
+            failed += 1
             continue
-        if supplement and hv in hashes:
+        digest = hashlib.sha256(raw).hexdigest()
+        if gallery_batch and digest in digests:
+            skipped += 1
+            continue
+        if supplement and not gallery_batch and hv in hashes:
             already_have_images = True
             continue
         if hv not in hashes:
@@ -308,6 +331,9 @@ def save_item(payload):
         fn = os.path.join(outdir, "%02d_%s%s" % (previous_count + saved + 1, re.sub(r"[^\w-]", "_", k)[:40], ext))
         with open(fn, "wb") as f:
             f.write(raw)
+        if gallery_batch:
+            assets[k] = {"kind": kind, "file": os.path.basename(fn)}
+            digests.add(digest)
         saved += 1
 
     it = {
@@ -325,6 +351,13 @@ def save_item(payload):
         "ts": int(time.time()),
         "iso": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
+    if gallery_batch:
+        result = {"itemId": item_id, "images": saved, "skippedImages": skipped, "failedImages": failed}
+        if saved:
+            it = {**it, **(exist or {}), "images": previous_count + saved, "hashes": hashes,
+                  "imageAssets": assets, "imageDigests": sorted(digests)}
+            append_item(it)
+        return result
     if supplement and not saved:
         return {"itemId": item_id, "images": 0, "alreadyHaveImages": already_have_images}
     if exist:

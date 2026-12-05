@@ -485,9 +485,7 @@
     const summary = v?.setVerdict?.summary || '识别比对中…';
 
     const finished = v?.state === 'done';
-    const supplement = Boolean(finished && dup && !v.error && v.sameVerdict?.checked > 0 &&
-      !v.sameVerdict.ownImageMatch && !v.sameVerdict.galleryImageMatch && !v.sameVerdict.stage2?.confirmed &&
-      !(v.matches || []).some(match => match.confirmed && !match.rejected));
+    const canSave = Boolean(s?.itemId && (s.rep || s.images?.length || s.reviewImages?.length));
     const progressLabel = finished ? (v.error ? '已结束' : '完成') : '识别中';
     const progress = '<div class="prog"><span>处理进程</span><span class="bar"><i style="width:' +
       (finished ? '100' : '30') + '%"></i></span><span>' + progressLabel + '</span></div>';
@@ -535,8 +533,8 @@
           (pairRows ? '<div class="sec"><span class="k">底图库候选（网页图 ↔ 图库图）</span></div>' + pairRows : '')
           : '') +
         '<div class="acts">' +
-          '<button class="btn primary" data-act="save"' + (supplement ? ' data-supplement="1"' : '') + (state.saved || (dup && !supplement) ? ' disabled' : '') + '>' +
-            (state.saved ? '已收录' : (supplement ? '收录商品图到图库' : dup ? 'SKU 已收录' : '确认收录')) + '</button>' +
+          '<button class="btn primary" data-act="save"' + (!canSave || state.saving || state.saved ? ' disabled' : '') + '>' +
+            (state.saving ? '保存中…' : state.saved ? '已保存到底图库' : '一键保存底图库') + '</button>' +
           '<button class="btn" data-act="recheck">重判</button>' +
           '<button class="btn" data-act="diff"' + (same2 ? '' : ' disabled') + '>不是同一款</button>' +
         '</div>' +
@@ -558,29 +556,44 @@
     });
   }
 
-  async function saveItem(supplement) {
+  async function saveItem() {
     const s = state.scan;
-    if (!s || state.saved) return;
-    state.msg = '收录中…'; renderPanel();
-    try {
-      const r = await sameApi('WB_SAME_SAVE', {
-        itemId: s.itemId, title: s.name, url: s.url, price: s.price,
-        seller: s.seller, shippingKind: s.shippingKind, pageType: s.pageType,
-        supplement, repImage: state.rep || s.rep,
-        images: (s.images || []).slice(0, 5).map(u => ({ url: u }))
-      });
-      if (supplement && !r?.images && !r?.alreadyHaveImages) throw new Error('没有成功保存商品图片');
-      state.saved = true;
-      if (supplement && r?.alreadyHaveImages) {
-        state.msg = '该商品图片已在本机图库';
-        renderPanel();
-        return;
+    if (!s?.itemId || state.saved || state.saving) return;
+    const photos = new Map();
+    for (const [urls, kind] of [[[s.rep], 'main'], [s.images || [], 'angle'], [s.reviewImages || [], 'review']]) {
+      for (const url of urls) {
+        if (url && !photos.has(imageKey(url))) photos.set(imageKey(url), { url, kind });
       }
-      state.msg = '已收录：' + (r?.itemId || s.itemId || '') + (r?.images ? ' · 存图 ' + r.images + ' 张' : '');
-    } catch (e) {
-      state.msg = '收录失败：' + (e?.message || '本机服务未连（python server/same_item_server.py）');
     }
-    renderPanel();
+    const images = [...photos.values()];
+    if (!images.length) return;
+    state.saving = true;
+    let saved = 0, skipped = 0, failed = 0;
+    try {
+      for (let i = 0; i < images.length; i += 6) {
+        const batch = images.slice(i, i + 6);
+        state.msg = '正在保存商品图 · ' + i + '/' + images.length;
+        renderPanel();
+        try {
+          const result = await sameApi('WB_SAME_SAVE', {
+            itemId: s.itemId, title: s.name, url: s.url, price: s.price,
+            seller: s.seller, shippingKind: s.shippingKind, pageType: s.pageType,
+            supplement: true, repImage: s.rep, images: batch, galleryBatch: true
+          });
+          saved += result.images || 0;
+          skipped += result.skippedImages || 0;
+          failed += result.failedImages ?? batch.length;
+        } catch {
+          failed += batch.length;
+        }
+      }
+      state.saved = failed === 0;
+      state.msg = '新增 ' + saved + ' 张 · 已有 ' + skipped + ' 张' +
+        (failed ? ' · ' + failed + ' 张保存失败，可再次点击重试' : ' · 已保存到底图库');
+    } finally {
+      state.saving = false;
+      renderPanel();
+    }
   }
   async function markDiff() {
     const s = state.scan;
@@ -638,7 +651,7 @@
       const h = document.getElementById(HOST_ID);
       h?.remove();
     }
-    else if (act === 'save') saveItem(b.getAttribute('data-supplement') === '1');
+    else if (act === 'save') saveItem();
     else if (act === 'recheck') recheck();
     else if (act === 'diff') markDiff();
   }
