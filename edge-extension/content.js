@@ -280,9 +280,6 @@
     }
     const p = findProduct();
     if (p.description) push(clean(p.description).replace(/<[^>]+>/g, ' '));
-    if (!lines.length) {
-      for (const li of document.querySelectorAll('li')) push(text(li));
-    }
     return lines.slice(0, 40);
   }
   function getPrice() {
@@ -398,6 +395,8 @@
       compareImages: [...images, ...descImages, ...reviewImages],
       imageCounts: { angles: images.length, descs: descImages.length, reviews: reviewImages.length },
       specs: getSpecs(),
+      description: clean(text(document.querySelector('.ui-pdp-description__content')) ||
+        String(findProduct().description || '').replace(/<[^>]+>/g, ' ')).slice(0, 1200),
       skuCandidates: getSKUCandidates(),
       scannedAt: new Date().toISOString()
     };
@@ -516,7 +515,10 @@
           '<div class="sec"><span class="k">分析图片（去重后 ' + ((s?.imageCounts?.angles || 0) + (s?.imageCounts?.descs || 0) + (s?.imageCounts?.reviews || 0)) + ' 张）</span></div>' +
           '<div class="thumbs">' + (gridImgs || '<div class="empty">未取到主图</div>') + '</div>' +
           '<div class="sec"><span class="k">本机去重</span>' + serviceDots(v) + '</div>' +
-          '<div class="row"><span class="k">标题</span><span class="v">' + esc((s?.name || '').slice(0, 100)) + '</span></div>' +
+          '<div class="row"><span class="k">标题</span><span class="v">' + esc(s?.name || '未读取到') + '</span></div>' +
+          '<div class="row"><span class="k">规格 / 用途</span><span class="v">' +
+            esc((s?.specs || []).slice(0, 8).join(' · ') || (s?.description || '').slice(0, 260) || '网页未提供') +
+            '</span></div>' +
           '<div class="row"><span class="k">价格</span><span class="v strong">' + (s?.price ? 'MX$' + esc(s.price) : '—') + '</span>' +
             '<span class="tag ' + (s?.isFull ? 'ok' : 'warn') + '">' + esc(s?.shippingKind || '未知') + '</span></div>' +
           '<div class="row"><span class="k">SKU</span><span class="v mono">' +

@@ -174,6 +174,7 @@ async function sampleImages(urls) {
 async function sameCheck(data) {
   try {
     const itemId = data.itemId || null;
+    const product = { title: data.name, specifications: data.specs, description: data.description };
     const sku = await sameService('/api/check', { itemId });
     if (sku.stage1?.duplicate) return { available: true, ...sku };
     const compareImages = uniqueImages(data).filter(isMarketImage);
@@ -206,7 +207,7 @@ async function sameCheck(data) {
     for (let offset = 0; offset < Math.max(1, requested.length); offset += 12) {
       const images = requested.slice(offset, offset + 12);
       const batchSamples = Object.fromEntries(images.filter(url => samples[url]).map(url => [url, samples[url]]));
-      batches.push(sameService('/api/compare', { itemId, compareImages: images, samples: batchSamples }));
+      batches.push(sameService('/api/compare', { itemId, compareImages: images, samples: batchSamples, product }));
     }
     const settled = await Promise.allSettled(batches);
     const comparisons = settled.filter(batch => batch.status === 'fulfilled').map(batch => batch.value);
@@ -490,7 +491,7 @@ async function scanTab(tabId) {
 }
 
 const running = new Map();
-const RESULT_VERSION = 7;
+const RESULT_VERSION = 8;
 
 async function ensureResult(tabId, productUrl, force) {
   const config = await cfg();

@@ -34,6 +34,7 @@ import numpy as np
 from PIL import Image
 
 from visual_gallery import VisualGallery
+from product_facts import compare_facts, facts
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 项目根，非 server/ 目录
 DATA = os.path.join(ROOT, "data")
@@ -451,10 +452,21 @@ def compare_gallery(payload):
     recorded = [(iid, raw_hash, int(raw_hash, 16)) for iid, raw_hash in _hashes
                 if iid != item_id and (iid, raw_hash) not in negatives]
     negated_hashes = {p.get("hash") for p in neg_pairs() if p.get("a") == item_id}
+    profile = payload.get("product") if isinstance(payload.get("product"), dict) else {}
+    details = profile.get("specifications")
+    if not isinstance(details, list):
+        details = []
+    query_facts = facts(str(profile.get("title") or "")[:400],
+                        [str(profile.get("description") or "")[:1200], *[str(line)[:240] for line in details[:30]]])
+    evidence = {key: compare_facts(query_facts, facts(entry["title"])) for key, entry in _gallery.items()}
+    conflicts = {key for key, (status, _) in evidence.items() if status == "conflict"}
+    result["contentExcluded"] = len(conflicts)
     candidates = []
     result["checked"] = len(fingerprints)
     for query, fingerprint in fingerprints.items():
         for key, entry in _gallery.items():
+            if key in conflicts:
+                continue
             distance = (fingerprint ^ entry["hash"]).bit_count()
             if distance <= DUP_THRESHOLD:
                 candidates.append((distance, key, {"query": query, "title": entry["title"],
@@ -470,17 +482,19 @@ def compare_gallery(payload):
                                              "matched": {"itemId": iid, "title": record.get("title"),
                                                          "url": record.get("url")}})
     if visual_samples and _visual_gallery is not None:
-        excluded = {key for key, entry in _gallery.items()
+        excluded = conflicts | {key for key, entry in _gallery.items()
                     if format(entry["hash"], "016x") in negated_hashes}
         if not any(match.get("confirmed") for _, _, match in candidates):
             try:
-                for query, key, score in _visual_gallery.candidates(visual_samples, excluded):
+                stricter = {key for key, (status, _) in evidence.items() if query_facts[0] and status == "unknown"}
+                for query, key, score in _visual_gallery.candidates(visual_samples, excluded, stricter=stricter):
                     entry = _gallery[key]
+                    _, content_note = evidence[key]
                     candidates.append((9 + (1 - score), key, {
                         "query": query, "title": entry["title"], "libraryId": key,
                         "distance": 9 + (1 - score), "hash": format(entry["hash"], "016x"),
                         "confirmed": False, "visualScore": round(score, 3),
-                        "sub": "视觉相似候选 · 待人工核对"
+                        "sub": content_note + " · 视觉相似，待人工核对"
                     }))
             except (OSError, ValueError, RuntimeError) as error:
                 print("Gallery visual query failed: %s" % error)
@@ -499,6 +513,7 @@ def compare_gallery(payload):
                 match["src"] = "data:image/jpeg;base64," + base64.b64encode(thumbnail.getvalue()).decode("ascii")
             except OSError:
                 pass
+            match["contentEvidence"] = evidence[key][1]
             result["matches"].append(match)
         if len(seen) == 5:
             break

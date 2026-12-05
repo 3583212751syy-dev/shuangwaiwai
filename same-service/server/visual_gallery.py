@@ -47,7 +47,7 @@ class VisualGallery:
         values = np.asarray(picture.crop((left, top, left + 224, top + 224)), dtype=np.float32)
         return ((values / 255 - self.mean) / self.std).transpose(2, 0, 1)
 
-    def candidates(self, samples, excluded):
+    def candidates(self, samples, excluded, *, stricter=()):
         queries = list(samples)
         if not queries:
             return []
@@ -56,7 +56,8 @@ class VisualGallery:
         vectors /= np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-8)
         hits = []
         for url, scores in zip(queries, vectors @ self.vectors.T):
-            order = [i for i in np.argsort(scores)[::-1] if self.keys[i] not in excluded]
+            order = [i for i in np.argsort(scores)[::-1] if self.keys[i] not in excluded
+                     and (self.keys[i] not in stricter or scores[i] >= 0.80)]
             if not order:
                 continue
             best = order[0]

@@ -10,7 +10,7 @@ import urllib.request
 from PIL import Image
 
 
-def compare(path):
+def compare(path, title=""):
     with Image.open(path) as source:
         image = source.convert("RGB")
     image.thumbnail((256, 256))
@@ -20,6 +20,7 @@ def compare(path):
     payload = {
         "itemId": "MLM5940681718",
         "compareImages": [url],
+        "product": {"title": title},
         "samples": {url: base64.b64encode(sample.getvalue()).decode("ascii")},
     }
     request = urllib.request.Request(
@@ -43,7 +44,7 @@ def main():
     intended = {str(i) for i, m in enumerate(metadata) if m["filename"] in intended_names}
     assert len(intended) == 3, "Unexpected archive layout"
 
-    matches = compare(args.marketplace_image)
+    matches = compare(args.marketplace_image, "Pack de 4 discos de corte de diamante Solaura")
     assert matches and matches[0]["libraryId"] in intended, "The same item was not ranked first"
     assert matches[0].get("visualScore") and matches[0].get("confirmed") is False
     for control in ("image2177.jpeg", "image563.jpeg"):
